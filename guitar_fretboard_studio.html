@@ -1,0 +1,2359 @@
+<!DOCTYPE html>
+<html lang="zh-CN" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Guitar Fretboard Studio — 专业交互式吉他指板与指法工作室</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+          colors: {
+            studio: {
+              bg: '#0c0e12',
+              panel: '#14171f',
+              card: '#1b202b',
+              border: '#272e3f',
+              accent: '#f43f5e',
+            }
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    /* 自定义滚动条与 DAW 质感细节 */
+    ::-webkit-scrollbar {
+      height: 8px;
+      width: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #0c0e12;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #272e3f;
+      border-radius: 4px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #3b4661;
+    }
+
+    /* SVG 节点中心缩放与抖动动画（严格围绕自身圆心，绝不偏移琴弦中线） */
+    @keyframes svgPopIn {
+      0% { transform: scale(0.45); opacity: 0; }
+      75% { transform: scale(1.12); opacity: 1; }
+      100% { transform: scale(1); opacity: 1; }
+    }
+    @keyframes svgShakeError {
+      0%, 100% { transform: translateX(0); }
+      25% { transform: translateX(-5px); }
+      75% { transform: translateX(5px); }
+    }
+    @keyframes svgPulseGlow {
+      0%, 100% { transform: scale(1.15); opacity: 0.95; }
+      50% { transform: scale(1.38); opacity: 0.45; }
+    }
+    .svg-note-group {
+      transform-box: fill-box;
+      transform-origin: center;
+      animation: svgPopIn 0.16s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+    .svg-note-error {
+      transform-box: fill-box;
+      transform-origin: center;
+      animation: svgShakeError 0.25s ease-in-out;
+    }
+    .svg-active-ring {
+      transform-box: fill-box;
+      transform-origin: center;
+      animation: svgPulseGlow 0.55s ease-in-out infinite;
+    }
+  </style>
+</head>
+<body class="bg-studio-bg text-slate-100 min-h-screen flex flex-col selection:bg-rose-500 selection:text-white">
+
+  <!-- 顶部主导航与 DAW 控制栏 -->
+  <header class="border-b border-studio-border bg-studio-panel/95 backdrop-blur sticky top-0 z-30">
+    <div class="max-w-[1600px] mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      <!-- 品牌标识 -->
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-rose-500 via-violet-500 to-amber-500 flex items-center justify-center shadow-lg shadow-rose-500/20">
+          <svg class="w-5 h-5 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+            <path d="M9 18V5l12-2v13"></path>
+            <circle cx="6" cy="18" r="3"></circle>
+            <circle cx="18" cy="16" r="3"></circle>
+          </svg>
+        </div>
+        <div>
+          <h1 class="text-base sm:text-lg font-bold tracking-tight text-white flex items-center gap-2">
+            Guitar Fretboard Studio
+            <span class="text-[10px] font-mono uppercase tracking-wider px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-400 border border-rose-500/30">Pro</span>
+          </h1>
+          <p class="text-xs text-slate-400 hidden sm:block">交互式指板映射训练 · CAGED 设计器 · 乐句序列录制工作台</p>
+        </div>
+      </div>
+
+      <!-- 三模式独立切换器 -->
+      <div class="flex flex-wrap bg-studio-bg p-1 rounded-xl border border-studio-border gap-1">
+        <button id="tabQuiz" onclick="switchMode('quiz')" class="px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition-all flex items-center gap-1.5 bg-rose-500 text-white shadow">
+          <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+          <span>不限时找音测试</span>
+        </button>
+        <button id="tabDesigner" onclick="switchMode('designer')" class="px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition-all flex items-center gap-1.5 text-slate-400 hover:text-white">
+          <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
+          <span>CAGED &amp; 指法设计器</span>
+        </button>
+        <button id="tabRecorder" onclick="switchMode('recorder')" class="px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition-all flex items-center gap-1.5 text-slate-400 hover:text-white">
+          <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3" fill="currentColor"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          <span>序列录制 / 乐句试听</span>
+        </button>
+      </div>
+
+      <!-- 音频与全局设置 -->
+      <div class="flex items-center gap-2 sm:gap-3">
+        <!-- 音色切换 -->
+        <select id="toneSelect" onchange="updateAudioTone(this.value)" title="选择吉他音色" class="bg-studio-card border border-studio-border text-xs rounded-lg px-2.5 py-1.5 text-slate-200 focus:outline-none focus:border-rose-500">
+          <option value="electric">清音电吉他 (Clean Electric)</option>
+          <option value="acoustic">原声木吉他 (Steel Acoustic)</option>
+          <option value="warm">爵士暖音 (Warm Jazz)</option>
+        </select>
+
+        <!-- 静音与音量 -->
+        <div class="flex items-center gap-1.5 bg-studio-card border border-studio-border rounded-lg px-2.5 py-1.5">
+          <button id="muteBtn" onclick="toggleMute()" class="text-slate-300 hover:text-rose-400 transition" title="静音开关">
+            <svg id="volIconOn" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+            <svg id="volIconOff" class="w-4 h-4 hidden text-rose-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>
+          </button>
+          <input id="volumeSlider" type="range" min="0" max="1" step="0.05" value="0.75" oninput="setVolume(this.value)" class="w-14 sm:w-20 accent-rose-500 cursor-pointer h-1 bg-slate-700 rounded-lg">
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- 主工作区容器 -->
+  <main class="flex-1 max-w-[1600px] w-full mx-auto px-4 py-4 flex flex-col gap-4">
+
+    <!-- 指板全局外观控制条 -->
+    <section class="bg-studio-panel border border-studio-border rounded-2xl p-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex flex-wrap items-center gap-2 sm:gap-3">
+        <!-- 调弦选择 -->
+        <div class="flex items-center gap-1.5">
+          <label class="text-xs text-slate-400 font-medium">调弦:</label>
+          <select id="tuningSelect" onchange="changeTuning(this.value)" class="bg-studio-card border border-studio-border text-xs font-mono rounded-lg px-2.5 py-1.5 text-slate-100 focus:outline-none focus:border-rose-500">
+            <option value="standard">标准调弦 (E A D G B E)</option>
+            <option value="dropD">Drop D (D A D G B E)</option>
+            <option value="dadgad">DADGAD (D A D G A D)</option>
+            <option value="openG">Open G (D G D G B D)</option>
+            <option value="openD">Open D (D A D F# A D)</option>
+            <option value="ebStandard">降半音 (Eb Ab Db Gb Bb Eb)</option>
+          </select>
+        </div>
+
+        <!-- 品格显示范围 -->
+        <div class="flex items-center gap-1.5">
+          <label class="text-xs text-slate-400 font-medium">品数:</label>
+          <div class="flex bg-studio-bg p-0.5 rounded-lg border border-studio-border text-xs">
+            <button onclick="setFretCount(12)" id="fretBtn12" class="px-2.5 py-1 rounded-md text-slate-400 hover:text-white transition">0–12品</button>
+            <button onclick="setFretCount(15)" id="fretBtn15" class="px-2.5 py-1 rounded-md bg-studio-card text-white font-semibold shadow">0–15品</button>
+            <button onclick="setFretCount(22)" id="fretBtn22" class="px-2.5 py-1 rounded-md text-slate-400 hover:text-white transition">0–22品</button>
+          </div>
+        </div>
+
+        <!-- 指板木材切换 -->
+        <div class="flex items-center gap-1.5">
+          <label class="text-xs text-slate-400 font-medium">指板:</label>
+          <div class="flex bg-studio-bg p-0.5 rounded-lg border border-studio-border text-xs">
+            <button onclick="setWoodType('rosewood')" id="woodRosewood" class="px-2.5 py-1 rounded-md bg-amber-950/80 text-amber-200 border border-amber-800/50 font-medium">玫瑰木</button>
+            <button onclick="setWoodType('maple')" id="woodMaple" class="px-2.5 py-1 rounded-md text-slate-400 hover:text-white">枫木</button>
+          </div>
+        </div>
+
+        <!-- 升降号显示偏好 -->
+        <div class="flex items-center gap-1.5">
+          <label class="text-xs text-slate-400 font-medium">记号:</label>
+          <div class="flex bg-studio-bg p-0.5 rounded-lg border border-studio-border text-xs font-mono">
+            <button onclick="setAccidentalMode('mixed')" id="accMixed" class="px-2 py-1 rounded-md bg-studio-card text-white font-semibold">#/b</button>
+            <button onclick="setAccidentalMode('sharp')" id="accSharp" class="px-2 py-1 rounded-md text-slate-400 hover:text-white">仅#</button>
+            <button onclick="setAccidentalMode('flat')" id="accFlat" class="px-2 py-1 rounded-md text-slate-400 hover:text-white">仅b</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 显示标签模式切换（音名 / 音程 / 隐藏盲测） -->
+      <div class="flex items-center gap-2">
+        <span class="text-xs text-slate-400 font-medium">指板显示:</span>
+        <div class="flex bg-studio-bg p-0.5 rounded-lg border border-studio-border text-xs">
+          <button onclick="setDisplayLabelMode('note')" id="lblModeNote" class="px-2.5 py-1 rounded-md bg-sky-500/20 text-sky-300 border border-sky-500/40 font-semibold">音名 (C, D...)</button>
+          <button onclick="setDisplayLabelMode('interval')" id="lblModeInterval" class="px-2.5 py-1 rounded-md text-slate-400 hover:text-white">音程 (R, 3, 5...)</button>
+          <button onclick="setDisplayLabelMode('hidden')" id="lblModeHidden" class="px-2.5 py-1 rounded-md text-slate-400 hover:text-white">隐藏 (盲测)</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 核心统一 SVG 矢量精准指板画布区 -->
+    <section class="bg-studio-panel border border-studio-border rounded-2xl p-3 sm:p-4 shadow-2xl relative">
+      <div class="overflow-x-auto pb-1" id="fretboardScrollContainer">
+        <div id="fretboardWrapper" class="min-w-[880px] select-none">
+          <!-- 统一 SVG 指板（品位标尺 + 木纹 + 品丝 + 6弦 + 音符标记全部共享同一坐标系，100%精准压弦） -->
+          <svg id="fretboardSvg" class="w-full h-auto block" preserveAspectRatio="xMidYMid meet"></svg>
+        </div>
+      </div>
+
+      <!-- 底部图例与快捷试听栏 -->
+      <div class="mt-2 pt-2.5 border-t border-studio-border/70 flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div id="legendBar" class="flex flex-wrap items-center gap-3 text-slate-400">
+          <span class="flex items-center gap-1.5"><i class="w-2.5 h-2.5 rounded-full bg-rose-500 inline-block"></i> 根音 (Root)</span>
+          <span class="flex items-center gap-1.5"><i class="w-2.5 h-2.5 rounded-full bg-sky-500 inline-block"></i> 三音 (3rd / b3)</span>
+          <span class="flex items-center gap-1.5"><i class="w-2.5 h-2.5 rounded-full bg-emerald-500 inline-block"></i> 五音 (5th)</span>
+          <span class="flex items-center gap-1.5"><i class="w-2.5 h-2.5 rounded-full bg-amber-400 inline-block"></i> 七音/特色音 (7th / Ext)</span>
+        </div>
+
+        <div class="flex items-center gap-2">
+          <span id="lastClickedInfo" class="font-mono text-xs text-slate-400 mr-2">点击任意品格试听单音</span>
+          <button onclick="playStrum()" class="px-3 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 font-medium flex items-center gap-1.5 transition">
+            <svg class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+            扫弦试听 (Strum)
+          </button>
+          <button onclick="playArpeggio()" class="px-3 py-1.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-500/30 font-medium flex items-center gap-1.5 transition">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+            琶音试听 (Arpeggio)
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- 模式一面板：不限时找音测试模式 (Untimed Note Finder Quiz)              -->
+    <!-- ===================================================================== -->
+    <section id="quizPanel" class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+      <!-- 左侧：当前目标任务与实时反馈大屏 -->
+      <div class="lg:col-span-7 bg-studio-panel border border-studio-border rounded-2xl p-5 flex flex-col justify-between gap-4">
+        <div class="flex flex-wrap items-start justify-between gap-4">
+          <div>
+            <span class="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-rose-400 bg-rose-500/10 border border-rose-500/25 px-2.5 py-1 rounded-full mb-2">
+              <span class="w-2 h-2 rounded-full bg-rose-500 animate-pulse"></span>
+              不限时肌肉记忆训练
+            </span>
+            <h2 class="text-slate-300 text-sm">请在指板高亮范围内点击目标音符：</h2>
+          </div>
+
+          <!-- 统计数据胶囊 -->
+          <div class="flex items-center gap-2 sm:gap-3">
+            <div class="bg-studio-card border border-studio-border rounded-xl px-3.5 py-2 text-center">
+              <div class="text-[11px] text-slate-400">当前连对 Streak</div>
+              <div id="statStreak" class="text-lg font-mono font-bold text-amber-400">0</div>
+            </div>
+            <div class="bg-studio-card border border-studio-border rounded-xl px-3.5 py-2 text-center">
+              <div class="text-[11px] text-slate-400">总正确率</div>
+              <div id="statAccuracy" class="text-lg font-mono font-bold text-emerald-400">100%</div>
+            </div>
+            <div class="bg-studio-card border border-studio-border rounded-xl px-3.5 py-2 text-center">
+              <div class="text-[11px] text-slate-400">已完成题数</div>
+              <div id="statSolved" class="text-lg font-mono font-bold text-sky-400">0</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 目标音巨大展示卡片 -->
+        <div class="bg-gradient-to-br from-studio-card to-studio-bg border border-studio-border rounded-2xl p-6 flex flex-col sm:flex-row items-center justify-between gap-6">
+          <div class="flex items-center gap-5">
+            <div id="quizTargetNote" class="w-24 h-24 rounded-2xl bg-rose-500 text-white font-mono text-4xl sm:text-5xl font-extrabold flex items-center justify-center shadow-xl shadow-rose-500/25 border-2 border-rose-300/40">
+              F#
+            </div>
+            <div>
+              <div id="quizModeDesc" class="text-sm font-semibold text-white mb-1">寻找任意一个 <span class="text-rose-400 font-mono">F#</span> 位置</div>
+              <p id="quizProgressHint" class="text-xs text-slate-400">范围内共有 6 个同名音位，点击任意一个即可过关</p>
+              <div id="quizFeedbackBox" class="mt-3 min-h-[28px] flex items-center gap-2 text-sm font-medium text-slate-300">
+                <span class="text-slate-500">等待你的点击...</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- 辅助操作按钮 -->
+          <div class="flex sm:flex-col gap-2 w-full sm:w-auto">
+            <button onclick="revealQuizHint()" class="flex-1 sm:flex-initial px-4 py-2.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 text-xs font-semibold transition flex items-center justify-center gap-1.5">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z"/></svg>
+              提示位置
+            </button>
+            <button onclick="nextQuizQuestion(true)" class="flex-1 sm:flex-initial px-4 py-2.5 rounded-xl bg-studio-card hover:bg-slate-800 text-slate-200 border border-studio-border text-xs font-semibold transition flex items-center justify-center gap-1.5">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><polygon points="5 4 15 12 5 20 5 4"/><line x1="19" y1="5" x2="19" y2="19"/></svg>
+              跳过本题
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 右侧：测试范围自定义控制台 -->
+      <div class="lg:col-span-5 bg-studio-panel border border-studio-border rounded-2xl p-5 flex flex-col gap-4">
+        <div class="flex items-center justify-between">
+          <h3 class="text-sm font-bold text-white flex items-center gap-2">
+            <svg class="w-4 h-4 text-rose-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg>
+            练习范围与规则设置
+          </h3>
+          <button onclick="resetQuizStats()" class="text-xs text-slate-400 hover:text-rose-400 transition">重置统计</button>
+        </div>
+
+        <!-- 1. 答题判定模式 -->
+        <div>
+          <label class="block text-xs text-slate-400 mb-1.5">过关条件</label>
+          <div class="grid grid-cols-2 gap-2">
+            <button id="qRuleSingle" onclick="setQuizRule('single')" class="px-3 py-2 rounded-xl text-xs font-semibold border bg-rose-500/15 border-rose-500/40 text-rose-300 text-left">
+              <div>单点即过关</div>
+              <div class="text-[10px] text-rose-300/70 font-normal mt-0.5">找到任意 1 个位置进入下一题</div>
+            </button>
+            <button id="qRuleAll" onclick="setQuizRule('all')" class="px-3 py-2 rounded-xl text-xs font-semibold border bg-studio-card border-studio-border text-slate-400 hover:text-white text-left">
+              <div>找出全部同名音</div>
+              <div class="text-[10px] text-slate-500 font-normal mt-0.5">点亮范围内所有该音符后过关</div>
+            </button>
+          </div>
+        </div>
+
+        <!-- 2. 琴弦过滤 -->
+        <div>
+          <div class="flex items-center justify-between mb-1.5">
+            <label class="text-xs text-slate-400">练习琴弦（点击多选）</label>
+            <div class="flex gap-2 text-[11px]">
+              <button onclick="selectQuizStrings([0,1,2,3,4,5])" class="text-sky-400 hover:underline">全选</button>
+              <button onclick="selectQuizStrings([4,5])" class="text-amber-400 hover:underline">仅5/6弦(根音弦)</button>
+            </div>
+          </div>
+          <div id="quizStringsSelector" class="grid grid-cols-6 gap-1.5"></div>
+        </div>
+
+        <!-- 3. 品位区间 -->
+        <div>
+          <div class="flex items-center justify-between mb-1.5">
+            <label class="text-xs text-slate-400">品格区间: <span id="quizFretRangeLabel" class="font-mono text-white font-semibold">0 – 12 品</span></label>
+            <div class="flex gap-1.5 text-[11px]">
+              <button onclick="setQuizFretRange(0, 5)" class="px-2 py-0.5 rounded bg-studio-card hover:bg-slate-700 text-slate-300">0-5品</button>
+              <button onclick="setQuizFretRange(0, 12)" class="px-2 py-0.5 rounded bg-studio-card hover:bg-slate-700 text-slate-300">0-12品</button>
+              <button onclick="setQuizFretRange(5, 12)" class="px-2 py-0.5 rounded bg-studio-card hover:bg-slate-700 text-slate-300">5-12品</button>
+              <button onclick="setQuizFretRange(0, 22)" class="px-2 py-0.5 rounded bg-studio-card hover:bg-slate-700 text-slate-300">全指板</button>
+            </div>
+          </div>
+          <div class="flex items-center gap-3">
+            <input id="quizMinFret" type="range" min="0" max="21" value="0" oninput="updateQuizFretSliders()" class="flex-1 accent-rose-500">
+            <input id="quizMaxFret" type="range" min="1" max="22" value="12" oninput="updateQuizFretSliders()" class="flex-1 accent-rose-500">
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- 模式二面板：CAGED、五声音阶与七和弦指法设计器 (Designer)              -->
+    <!-- ===================================================================== -->
+    <section id="designerPanel" class="hidden grid-cols-1 lg:grid-cols-12 gap-4">
+      <!-- 左侧：乐理库生成器 + 手绘工具 (8列) -->
+      <div class="lg:col-span-8 bg-studio-panel border border-studio-border rounded-2xl p-5 flex flex-col gap-4">
+        <div>
+          <div class="flex items-center justify-between mb-2">
+            <span class="text-xs font-bold uppercase tracking-wider text-slate-400">1. 选择根音 (Root Note)</span>
+            <span id="activeTheoryTitle" class="text-xs font-mono text-rose-400 font-semibold">当前预设: C 大调 CAGED - E 型</span>
+          </div>
+          <div id="rootNoteSelector" class="grid grid-cols-6 sm:grid-cols-12 gap-1.5"></div>
+        </div>
+
+        <div class="border-t border-studio-border pt-3">
+          <div class="flex flex-wrap items-center gap-2 mb-3">
+            <button onclick="setTheoryCategory('caged')" id="catCaged" class="px-3.5 py-1.5 rounded-xl text-xs font-bold bg-rose-500 text-white shadow">CAGED 系统</button>
+            <button onclick="setTheoryCategory('pentatonic')" id="catPentatonic" class="px-3.5 py-1.5 rounded-xl text-xs font-bold bg-studio-card text-slate-300 hover:text-white border border-studio-border">五声音阶 (Pentatonic)</button>
+            <button onclick="setTheoryCategory('chords7')" id="catChords7" class="px-3.5 py-1.5 rounded-xl text-xs font-bold bg-studio-card text-slate-300 hover:text-white border border-studio-border">七和弦指法 (7th Chords)</button>
+            <button onclick="setTheoryCategory('custom')" id="catCustom" class="px-3.5 py-1.5 rounded-xl text-xs font-bold bg-studio-card text-amber-300 hover:text-amber-200 border border-amber-500/30">自由手绘 / 编辑模式</button>
+          </div>
+
+          <!-- 子选项容器 1：CAGED 系统 -->
+          <div id="subCaged" class="bg-studio-card/70 border border-studio-border rounded-xl p-3.5 flex flex-col gap-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <span class="text-xs text-slate-300 font-medium">选择 CAGED 把位手型（高亮大三和弦骨架 R - 3 - 5）：</span>
+              <label class="flex items-center gap-1.5 text-xs text-slate-400 cursor-pointer">
+                <input type="checkbox" id="cagedShowFullScale" onchange="applyTheoryPreset()" class="accent-rose-500 rounded">
+                <span>叠加对应把位大调音阶</span>
+              </label>
+            </div>
+            <div class="grid grid-cols-5 gap-2">
+              <button onclick="selectCagedShape('C')" id="cagedBtnC" class="py-2.5 rounded-xl font-mono font-bold text-sm border border-studio-border bg-studio-bg text-slate-300 hover:border-rose-500">C 型</button>
+              <button onclick="selectCagedShape('A')" id="cagedBtnA" class="py-2.5 rounded-xl font-mono font-bold text-sm border border-studio-border bg-studio-bg text-slate-300 hover:border-rose-500">A 型</button>
+              <button onclick="selectCagedShape('G')" id="cagedBtnG" class="py-2.5 rounded-xl font-mono font-bold text-sm border border-studio-border bg-studio-bg text-slate-300 hover:border-rose-500">G 型</button>
+              <button onclick="selectCagedShape('E')" id="cagedBtnE" class="py-2.5 rounded-xl font-mono font-bold text-sm border border-rose-500 bg-rose-500/20 text-rose-300">E 型</button>
+              <button onclick="selectCagedShape('D')" id="cagedBtnD" class="py-2.5 rounded-xl font-mono font-bold text-sm border border-studio-border bg-studio-bg text-slate-300 hover:border-rose-500">D 型</button>
+            </div>
+          </div>
+
+          <!-- 子选项容器 2：五声音阶 -->
+          <div id="subPentatonic" class="hidden bg-studio-card/70 border border-studio-border rounded-xl p-3.5 flex flex-col gap-3">
+            <div class="flex flex-wrap items-center gap-3">
+              <div class="flex bg-studio-bg p-1 rounded-lg border border-studio-border text-xs">
+                <button onclick="setPentaQuality('minor')" id="pentaMinorBtn" class="px-3 py-1 rounded-md bg-rose-500 text-white font-semibold">小调五声音阶 (Minor)</button>
+                <button onclick="setPentaQuality('major')" id="pentaMajorBtn" class="px-3 py-1 rounded-md text-slate-400 hover:text-white">大调五声音阶 (Major)</button>
+              </div>
+              <span class="text-xs text-slate-400">选择把位 Box：</span>
+            </div>
+            <div class="grid grid-cols-3 sm:grid-cols-6 gap-2">
+              <button onclick="selectPentaBox('all')" id="pBoxall" class="py-2 rounded-xl text-xs font-semibold border border-rose-500 bg-rose-500/20 text-rose-300">全指板视图</button>
+              <button onclick="selectPentaBox('1')" id="pBox1" class="py-2 rounded-xl text-xs font-semibold border border-studio-border bg-studio-bg text-slate-300">Box 1 (E型)</button>
+              <button onclick="selectPentaBox('2')" id="pBox2" class="py-2 rounded-xl text-xs font-semibold border border-studio-border bg-studio-bg text-slate-300">Box 2 (D型)</button>
+              <button onclick="selectPentaBox('3')" id="pBox3" class="py-2 rounded-xl text-xs font-semibold border border-studio-border bg-studio-bg text-slate-300">Box 3 (C型)</button>
+              <button onclick="selectPentaBox('4')" id="pBox4" class="py-2 rounded-xl text-xs font-semibold border border-studio-border bg-studio-bg text-slate-300">Box 4 (A型)</button>
+              <button onclick="selectPentaBox('5')" id="pBox5" class="py-2 rounded-xl text-xs font-semibold border border-studio-border bg-studio-bg text-slate-300">Box 5 (G型)</button>
+            </div>
+          </div>
+
+          <!-- 子选项容器 3：七和弦指法 -->
+          <div id="subChords7" class="hidden bg-studio-card/70 border border-studio-border rounded-xl p-3.5 flex flex-col gap-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex flex-wrap gap-1.5">
+                <button onclick="selectChord7Type('maj7')" id="c7maj7" class="px-3 py-1.5 rounded-lg text-xs font-mono font-bold bg-rose-500 text-white">Maj7</button>
+                <button onclick="selectChord7Type('dom7')" id="c7dom7" class="px-3 py-1.5 rounded-lg text-xs font-mono font-bold bg-studio-bg border border-studio-border text-slate-300">7 (Dom7)</button>
+                <button onclick="selectChord7Type('m7')" id="c7m7" class="px-3 py-1.5 rounded-lg text-xs font-mono font-bold bg-studio-bg border border-studio-border text-slate-300">m7</button>
+                <button onclick="selectChord7Type('m7b5')" id="c7m7b5" class="px-3 py-1.5 rounded-lg text-xs font-mono font-bold bg-studio-bg border border-studio-border text-slate-300">m7b5 (半减七)</button>
+                <button onclick="selectChord7Type('dim7')" id="c7dim7" class="px-3 py-1.5 rounded-lg text-xs font-mono font-bold bg-studio-bg border border-studio-border text-slate-300">dim7 (减七)</button>
+              </div>
+
+              <div class="flex items-center gap-2 text-xs">
+                <span class="text-slate-400">排列 Voicing:</span>
+                <select id="chord7VoicingSelect" onchange="applyTheoryPreset()" class="bg-studio-bg border border-studio-border rounded-lg px-2.5 py-1.5 text-slate-200 font-medium">
+                  <option value="drop2_6">Drop 2 (6弦根音)</option>
+                  <option value="drop2_5">Drop 2 (5弦根音)</option>
+                  <option value="drop3_6">Drop 3 (6弦根音)</option>
+                </select>
+              </div>
+            </div>
+            <div class="flex items-center justify-between text-xs text-slate-400">
+              <span>提示：节点内可直接显示推荐按弦左手指法编号（1食指 2中指 3无名指 4小指）</span>
+              <label class="flex items-center gap-1.5 text-amber-300 cursor-pointer font-medium">
+                <input type="checkbox" id="showFingerNumbers" checked onchange="renderFretboard()" class="accent-amber-400">
+                <span>优先显示指法编号</span>
+              </label>
+            </div>
+          </div>
+
+          <!-- 子选项容器 4：手绘笔刷配置 -->
+          <div id="subCustom" class="hidden bg-studio-card/70 border border-amber-500/30 rounded-xl p-3.5 flex flex-wrap items-center justify-between gap-3">
+            <div class="flex flex-wrap items-center gap-3">
+              <span class="text-xs font-semibold text-amber-300">画笔颜色:</span>
+              <div class="flex items-center gap-1.5">
+                <button onclick="setBrushColor('root')" id="brushroot" class="w-6 h-6 rounded-full bg-rose-500 ring-2 ring-white transition" title="珊瑚红 (根音)"></button>
+                <button onclick="setBrushColor('third')" id="brushthird" class="w-6 h-6 rounded-full bg-sky-500 opacity-70 hover:opacity-100 transition" title="电光蓝 (三音)"></button>
+                <button onclick="setBrushColor('fifth')" id="brushfifth" class="w-6 h-6 rounded-full bg-emerald-500 opacity-70 hover:opacity-100 transition" title="翡翠绿 (五音)"></button>
+                <button onclick="setBrushColor('seventh')" id="brushseventh" class="w-6 h-6 rounded-full bg-amber-400 opacity-70 hover:opacity-100 transition" title="琥珀黄 (七音/特色音)"></button>
+              </div>
+
+              <span class="text-xs font-semibold text-slate-300 ml-2">指法标记:</span>
+              <div class="flex gap-1 font-mono text-xs">
+                <button onclick="setBrushFinger('')" id="bf_" class="px-2 py-1 rounded bg-rose-500 text-white font-bold">自动</button>
+                <button onclick="setBrushFinger('1')" id="bf_1" class="px-2 py-1 rounded bg-studio-bg border border-studio-border text-slate-300">1</button>
+                <button onclick="setBrushFinger('2')" id="bf_2" class="px-2 py-1 rounded bg-studio-bg border border-studio-border text-slate-300">2</button>
+                <button onclick="setBrushFinger('3')" id="bf_3" class="px-2 py-1 rounded bg-studio-bg border border-studio-border text-slate-300">3</button>
+                <button onclick="setBrushFinger('4')" id="bf_4" class="px-2 py-1 rounded bg-studio-bg border border-studio-border text-slate-300">4</button>
+                <button onclick="setBrushFinger('T')" id="bf_T" class="px-2 py-1 rounded bg-studio-bg border border-studio-border text-slate-300">T</button>
+              </div>
+            </div>
+
+            <button onclick="clearDesignerMarks()" class="px-3 py-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 text-xs font-semibold transition">
+              清空指板标记
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 右侧：我的指法库保存与 PNG 导出 (4列) -->
+      <div class="lg:col-span-4 bg-studio-panel border border-studio-border rounded-2xl p-5 flex flex-col justify-between gap-4">
+        <div>
+          <div class="flex items-center justify-between mb-3">
+            <h3 class="text-sm font-bold text-white flex items-center gap-2">
+              <svg class="w-4 h-4 text-emerald-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
+              我的指法库 &amp; 导出
+            </h3>
+            <button onclick="exportFretboardPNG()" class="px-2.5 py-1 rounded-lg bg-indigo-500/20 hover:bg-indigo-500/30 text-indigo-300 border border-indigo-500/40 text-xs font-semibold flex items-center gap-1 transition">
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+              导出高清 PNG
+            </button>
+          </div>
+
+          <div class="flex gap-2 mb-3">
+            <input id="presetNameInput" type="text" placeholder="输入指法名称 (如: Cmaj7 Drop2)..." class="flex-1 bg-studio-card border border-studio-border rounded-xl px-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-rose-500">
+            <button onclick="saveCurrentDesign()" class="px-3.5 py-2 rounded-xl bg-rose-500 hover:bg-rose-600 text-white text-xs font-bold transition shrink-0">
+              保存当前
+            </button>
+          </div>
+
+          <div id="savedPresetsList" class="space-y-2 max-h-[195px] overflow-y-auto pr-1"></div>
+        </div>
+
+        <div class="text-[11px] text-slate-500 border-t border-studio-border/60 pt-2.5 flex items-center justify-between">
+          <span>提示：在设计模式下直接点击指板可增删/修改任意音符</span>
+          <span id="markCountBadge" class="font-mono text-slate-400">0 个音符</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- 模式三面板：序列录制 / 乐句试听工作台 (Sequence Recorder / Player)     -->
+    <!-- ===================================================================== -->
+    <section id="recorderPanel" class="hidden grid-cols-1 lg:grid-cols-12 gap-4">
+      <!-- 左侧：音符录制序列流与操作台 (8列) -->
+      <div class="lg:col-span-8 bg-studio-panel border border-studio-border rounded-2xl p-5 flex flex-col gap-4">
+        <!-- 顶部状态与录制控制 -->
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div class="flex items-center gap-3">
+            <span class="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-violet-300 bg-violet-500/15 border border-violet-500/35 px-3 py-1 rounded-full">
+              <span id="recIndicatorDot" class="w-2 h-2 rounded-full bg-violet-400 animate-ping"></span>
+              无上限顺序录制工作台
+            </span>
+            <span id="recTotalCountBadge" class="text-xs font-mono text-slate-400">已录 <strong class="text-white">0</strong> 个音符</span>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2">
+            <!-- 自动录制开关 -->
+            <button id="recToggleBtn" onclick="toggleRecordingActive()" class="px-3 py-1.5 rounded-xl text-xs font-semibold border transition flex items-center gap-1.5 bg-violet-500/20 border-violet-500/50 text-violet-200">
+              <span id="recToggleIcon" class="w-2 h-2 rounded-full bg-rose-500"></span>
+              <span id="recToggleText">点击自动记录: 开启</span>
+            </button>
+            <button onclick="undoLastSequenceNote()" class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-studio-card hover:bg-slate-800 text-slate-200 border border-studio-border transition flex items-center gap-1">
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/></svg>
+              撤销上一音
+            </button>
+            <button onclick="clearSequenceNotes()" class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 transition">
+              清空序列
+            </button>
+          </div>
+        </div>
+
+        <!-- 有序音符流卡片池 -->
+        <div class="bg-studio-bg/90 border border-studio-border rounded-2xl p-3.5 min-h-[136px] max-h-[240px] overflow-y-auto">
+          <div id="sequenceChipContainer" class="flex flex-wrap gap-2">
+            <!-- JS 动态渲染按点击顺序排列的音符胶囊 -->
+          </div>
+        </div>
+
+        <!-- 播放与扫弦/琶音控制栏 -->
+        <div class="bg-studio-card/70 border border-studio-border rounded-2xl p-4 flex flex-wrap items-center justify-between gap-4">
+          <div class="flex flex-wrap items-center gap-2.5">
+            <!-- 琶音按点击顺序播放 -->
+            <button onclick="playSequenceArpeggio()" class="px-4 py-2.5 rounded-xl bg-gradient-to-r from-violet-600 to-indigo-600 hover:from-violet-500 hover:to-indigo-500 text-white text-xs sm:text-sm font-bold shadow-lg shadow-violet-600/25 flex items-center gap-2 transition">
+              <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+              按顺序琶音播放 (Arpeggio)
+            </button>
+
+            <!-- 扫弦按点击顺序播放 -->
+            <button onclick="playSequenceStrum()" class="px-4 py-2.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/40 text-xs sm:text-sm font-bold flex items-center gap-2 transition">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+              按顺序扫弦播放 (Strum)
+            </button>
+
+            <!-- 停止按钮 -->
+            <button onclick="stopSequencePlayback()" class="px-3.5 py-2.5 rounded-xl bg-studio-bg hover:bg-slate-800 text-slate-300 border border-studio-border text-xs font-semibold flex items-center gap-1.5 transition">
+              <svg class="w-3.5 h-3.5 text-rose-400" fill="currentColor" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>
+              停止
+            </button>
+          </div>
+
+          <!-- 速度 BPM 与循环控制 -->
+          <div class="flex flex-wrap items-center gap-4">
+            <div class="flex items-center gap-2">
+              <span class="text-xs text-slate-400">琶音速度:</span>
+              <input id="seqBpmSlider" type="range" min="60" max="240" step="5" value="135" oninput="updateSequenceBpm(this.value)" class="w-24 accent-violet-500 cursor-pointer">
+              <span id="seqBpmLabel" class="font-mono text-xs font-bold text-violet-300 w-16">135 BPM</span>
+            </div>
+
+            <label class="flex items-center gap-1.5 text-xs text-slate-300 cursor-pointer select-none">
+              <input id="seqLoopCheckbox" type="checkbox" class="accent-violet-500 rounded">
+              <span>循环播放 (Loop)</span>
+            </label>
+          </div>
+        </div>
+      </div>
+
+      <!-- 右侧：乐句预设示例与自定义序列存档 (4列) -->
+      <div class="lg:col-span-4 bg-studio-panel border border-studio-border rounded-2xl p-5 flex flex-col justify-between gap-4">
+        <div>
+          <div class="flex items-center justify-between mb-3">
+            <h3 class="text-sm font-bold text-white flex items-center gap-2">
+              <svg class="w-4 h-4 text-violet-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+              乐句序列库 &amp; 快速示例
+            </h3>
+          </div>
+
+          <!-- 保存当前序列 -->
+          <div class="flex gap-2 mb-3">
+            <input id="seqSaveNameInput" type="text" placeholder="输入乐句名称 (如: Cmaj9 琶音分解)..." class="flex-1 bg-studio-card border border-studio-border rounded-xl px-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-violet-500">
+            <button onclick="saveCurrentSequence()" class="px-3.5 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-xs font-bold transition shrink-0">
+              保存乐句
+            </button>
+          </div>
+
+          <!-- 序列列表 -->
+          <div id="savedSequencesList" class="space-y-2 max-h-[215px] overflow-y-auto pr-1"></div>
+        </div>
+
+        <div class="text-[11px] text-slate-500 border-t border-studio-border/60 pt-2.5">
+          提示：可重复点击同一品位连续记录相同音符，播放时指板将同步闪烁当前发声位置。
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- Toast 轻量通知提示框 -->
+  <div id="toastContainer" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+  <script>
+    /**
+     * ============================================================================
+     * 1. 核心音乐理论与调弦常量定义
+     * ============================================================================
+     */
+    const NOTES_SHARP = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+    const NOTES_FLAT  = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B'];
+    const NOTES_MIXED = ['C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B'];
+
+    const INTERVAL_NAMES = ['R', 'b2', '2', 'b3', '3', '4', 'b5', '5', 'b6', '6', 'b7', '7'];
+
+    // 调弦配置（从 1弦[最细高音弦] 到 6弦[最粗低音弦] 的 MIDI 音高）
+    const TUNINGS = {
+      standard:   { name: '标准调弦', midi: [64, 59, 55, 50, 45, 40] }, // E4 B3 G3 D3 A2 E2
+      dropD:      { name: 'Drop D',   midi: [64, 59, 55, 50, 45, 38] }, // E4 B3 G3 D3 A2 D2
+      dadgad:     { name: 'DADGAD',   midi: [62, 57, 55, 50, 45, 38] }, // D4 A3 G3 D3 A2 D2
+      openG:      { name: 'Open G',   midi: [62, 59, 55, 50, 43, 38] }, // D4 B3 G3 D3 G2 D2
+      openD:      { name: 'Open D',   midi: [62, 57, 54, 50, 45, 38] }, // D4 A3 F#3 D3 A2 D2
+      ebStandard: { name: '降半音',   midi: [63, 58, 54, 49, 44, 39] }  // Eb4 Bb3 Gb3 Db3 Ab2 Eb2
+    };
+
+    const INLAY_FRETS_SINGLE = [3, 5, 7, 9, 15, 17, 19, 21];
+    const INLAY_FRETS_DOUBLE = [12];
+
+    /**
+     * ============================================================================
+     * 2. 全局应用状态
+     * ============================================================================
+     */
+    const state = {
+      mode: 'quiz',               // 'quiz' | 'designer' | 'recorder'
+      tuningKey: 'standard',
+      fretCount: 15,              // 12 | 15 | 22
+      woodType: 'rosewood',       // 'rosewood' | 'maple'
+      accidentalMode: 'mixed',    // 'mixed' | 'sharp' | 'flat'
+      displayLabelMode: 'note',   // 'note' | 'interval' | 'hidden'
+
+      // 音频状态
+      audioMuted: false,
+      audioVolume: 0.75,
+      audioTone: 'electric',      // 'electric' | 'acoustic' | 'warm'
+
+      // 模式一：找音测试状态
+      quiz: {
+        rule: 'single',           // 'single' | 'all'
+        activeStrings: [0, 1, 2, 3, 4, 5],
+        minFret: 0,
+        maxFret: 12,
+        targetPitchClass: 6,      // 0-11 (F#)
+        foundPositions: [],       // ['s-f', ...]
+        tempMarks: [],            // [{ string, fret, status: 'correct'|'wrong'|'hint', label }]
+        streak: 0,
+        totalAttempts: 0,
+        correctAttempts: 0,
+        solvedCount: 0
+      },
+
+      // 模式二：指法与音阶设计器状态
+      designer: {
+        rootPitchClass: 0,        // 0 = C
+        category: 'caged',        // 'caged' | 'pentatonic' | 'chords7' | 'custom'
+        cagedShape: 'E',          // 'C'|'A'|'G'|'E'|'D'
+        pentaQuality: 'minor',    // 'minor'|'major'
+        pentaBox: 'all',          // 'all'|'1'|'2'|'3'|'4'|'5'
+        chord7Type: 'maj7',       // 'maj7'|'dom7'|'m7'|'m7b5'|'dim7'
+        brushColor: 'root',       // 'root'|'third'|'fifth'|'seventh'
+        brushFinger: '',          // ''|'1'|'2'|'3'|'4'|'T'
+        marks: {},
+        savedPresets: []
+      },
+
+      // 模式三：序列录制 / 乐句试听状态
+      recorder: {
+        recordingActive: true,
+        bpm: 135,
+        sequenceNotes: [],        // [{ id, string, fret }] 无上限顺序数组
+        activePlaybackIndex: -1,  // 当前正在发声播放的序列索引
+        playbackTimers: [],
+        savedSequences: []
+      }
+    };
+
+    /**
+     * ============================================================================
+     * 3. Web Audio API 真实吉他音色合成器 (Karplus-Strong 物理建模 + 泛音滤波)
+     * ============================================================================
+     */
+    let audioCtx = null;
+
+    function initAudio() {
+      if (!audioCtx) {
+        const AudioContext = window.AudioContext || window.webkitAudioContext;
+        audioCtx = new AudioContext();
+      }
+      if (audioCtx.state === 'suspended') {
+        audioCtx.resume();
+      }
+    }
+
+    function midiToFreq(midi) {
+      return 440 * Math.pow(2, (midi - 69) / 12);
+    }
+
+    function playGuitarNote(midi, delaySeconds = 0, duration = 2.1) {
+      if (state.audioMuted || state.audioVolume <= 0.01) return;
+      try {
+        initAudio();
+        const now = audioCtx.currentTime + delaySeconds;
+        const freq = midiToFreq(midi);
+        const sampleRate = audioCtx.sampleRate;
+        const periodSamples = Math.max(2, Math.round(sampleRate / freq));
+        const totalSamples = Math.floor(sampleRate * duration);
+
+        const buffer = audioCtx.createBuffer(1, totalSamples, sampleRate);
+        const data = buffer.getChannelData(0);
+
+        const ring = new Float32Array(periodSamples);
+        for (let i = 0; i < periodSamples; i++) {
+          const white = Math.random() * 2 - 1;
+          ring[i] = i > 0 ? 0.5 * white + 0.5 * ring[i - 1] : white;
+        }
+
+        const baseDamping = state.audioTone === 'acoustic' ? 0.992 : (state.audioTone === 'warm' ? 0.994 : 0.9965);
+        const damping = Math.min(0.9985, baseDamping + (65 - midi) * 0.00008);
+        const blend = state.audioTone === 'warm' ? 0.35 : 0.5;
+
+        let ptr = 0;
+        for (let i = 0; i < totalSamples; i++) {
+          const current = ring[ptr];
+          const next = ring[(ptr + 1) % periodSamples];
+          data[i] = current;
+          ring[ptr] = damping * (blend * current + (1 - blend) * next);
+          ptr = (ptr + 1) % periodSamples;
+        }
+
+        const source = audioCtx.createBufferSource();
+        source.buffer = buffer;
+
+        const filter = audioCtx.createBiquadFilter();
+        filter.type = 'lowpass';
+        filter.frequency.setValueAtTime(
+          state.audioTone === 'warm' ? 1400 : (state.audioTone === 'acoustic' ? 3800 : 2900),
+          now
+        );
+        filter.frequency.exponentialRampToValueAtTime(650, now + duration);
+
+        const gainNode = audioCtx.createGain();
+        const peakGain = state.audioVolume * 0.55;
+        gainNode.gain.setValueAtTime(0.001, now);
+        gainNode.gain.linearRampToValueAtTime(peakGain, now + 0.008);
+        gainNode.gain.exponentialRampToValueAtTime(0.0008, now + duration);
+
+        source.connect(filter);
+        filter.connect(gainNode);
+        gainNode.connect(audioCtx.destination);
+
+        source.start(now);
+        source.stop(now + duration);
+      } catch (e) {
+        console.warn('Audio playback skipped:', e);
+      }
+    }
+
+    function updateAudioTone(val) {
+      state.audioTone = val;
+      const sampleMidi = TUNINGS[state.tuningKey].midi[2];
+      playGuitarNote(sampleMidi);
+    }
+
+    function toggleMute() {
+      state.audioMuted = !state.audioMuted;
+      document.getElementById('volIconOn').classList.toggle('hidden', state.audioMuted);
+      document.getElementById('volIconOff').classList.toggle('hidden', !state.audioMuted);
+    }
+
+    function setVolume(val) {
+      state.audioVolume = parseFloat(val);
+      if (state.audioVolume > 0 && state.audioMuted) {
+        toggleMute();
+      }
+    }
+
+    // 顶部全局扫弦快捷按钮：如果在序列录制模式则直接按录制顺序扫弦
+    function playStrum() {
+      if (state.mode === 'recorder') {
+        playSequenceStrum();
+        return;
+      }
+      const notesToPlay = getSortedActiveMarksForPlayback();
+      if (notesToPlay.length === 0) {
+        showToast('当前指板上没有可试听的音符标记', 'info');
+        return;
+      }
+      notesToPlay.forEach((item, idx) => {
+        playGuitarNote(item.midi, idx * 0.045, 2.4);
+      });
+    }
+
+    // 顶部全局琶音快捷按钮：如果在序列录制模式则直接按录制顺序琶音
+    function playArpeggio() {
+      if (state.mode === 'recorder') {
+        playSequenceArpeggio();
+        return;
+      }
+      const notesToPlay = getSortedActiveMarksForPlayback();
+      if (notesToPlay.length === 0) {
+        showToast('当前指板上没有可试听的音符标记', 'info');
+        return;
+      }
+      notesToPlay.forEach((item, idx) => {
+        playGuitarNote(item.midi, idx * 0.22, 2.0);
+      });
+    }
+
+    function getSortedActiveMarksForPlayback() {
+      const tuningMidi = TUNINGS[state.tuningKey].midi;
+      if (state.mode === 'designer') {
+        const list = Object.values(state.designer.marks);
+        list.sort((a, b) => b.string - a.string || a.fret - b.fret);
+        const byString = new Map();
+        list.forEach(m => {
+          if (!byString.has(m.string)) {
+            byString.set(m.string, { midi: tuningMidi[m.string] + m.fret, string: m.string, fret: m.fret });
+          }
+        });
+        return Array.from(byString.values());
+      } else {
+        return tuningMidi.slice().reverse().map(m => ({ midi: m }));
+      }
+    }
+
+    /**
+     * ============================================================================
+     * 4. 音名与音程计算工具函数
+     * ============================================================================
+     */
+    function getNoteName(pitchClass, mode = state.accidentalMode) {
+      const pc = ((pitchClass % 12) + 12) % 12;
+      if (mode === 'sharp') return NOTES_SHARP[pc];
+      if (mode === 'flat') return NOTES_FLAT[pc];
+      return NOTES_MIXED[pc];
+    }
+
+    function getNoteWithOctave(midi) {
+      const octave = Math.floor(midi / 12) - 1;
+      return `${getNoteName(midi % 12)}${octave}`;
+    }
+
+    function getIntervalLabel(pitchClass, rootPitchClass) {
+      const diff = (((pitchClass - rootPitchClass) % 12) + 12) % 12;
+      return INTERVAL_NAMES[diff];
+    }
+
+    function getRoleFromInterval(semitones) {
+      const s = ((semitones % 12) + 12) % 12;
+      if (s === 0) return 'root';
+      if (s === 3 || s === 4) return 'third';
+      if (s === 7 || s === 6) return 'fifth';
+      return 'seventh';
+    }
+
+    /**
+     * ============================================================================
+     * 5. 统一 SVG 矢量指板核心渲染引擎（零偏移像素级精准压弦对齐）
+     * ============================================================================
+     */
+    function renderFretboard() {
+      const svg = document.getElementById('fretboardSvg');
+      const fretCount = state.fretCount;
+      const tuningMidi = TUNINGS[state.tuningKey].midi;
+
+      // SVG 内部统一逻辑视口尺寸
+      const svgW = fretCount === 22 ? 1280 : (fretCount === 15 ? 1020 : 880);
+      const topRulerH = 26;
+      const boardY = topRulerH + 2;
+      const boardH = 234;
+      const svgH = boardY + boardH + 8;
+
+      const wrapper = document.getElementById('fretboardWrapper');
+      wrapper.style.minWidth = fretCount === 22 ? '1120px' : (fretCount === 15 ? '880px' : '760px');
+
+      svg.setAttribute('viewBox', `0 0 ${svgW} ${svgH}`);
+
+      // 计算各品左右边界（保证每格宽度充裕且具备真实渐缩手感）
+      const nutW = 54;
+      const fretsAreaW = svgW - nutW - 6;
+      const weights = [];
+      let totalW = 0;
+      for (let f = 1; f <= fretCount; f++) {
+        const w = Math.pow(0.974, f - 1);
+        weights.push(w);
+        totalW += w;
+      }
+
+      const fretBounds = [];
+      let cursorX = 3;
+      // 0品 (Open / Nut 左侧空弦槽)
+      fretBounds.push({ left: cursorX, right: cursorX + nutW, center: cursorX + nutW / 2, width: nutW });
+      cursorX += nutW;
+
+      for (let f = 1; f <= fretCount; f++) {
+        const w = (weights[f - 1] / totalW) * fretsAreaW;
+        fretBounds.push({ left: cursorX, right: cursorX + w, center: cursorX + w / 2, width: w });
+        cursorX += w;
+      }
+
+      // 精确琴弦中心 Y 坐标函数（弦线与音符圆心共用此函数，100%严格重合）
+      const getStringY = (s) => boardY + ((s + 0.5) / 6) * boardH;
+
+      const isRosewood = state.woodType === 'rosewood';
+      const boardStartX = fretBounds[0].left;
+      const boardEndX = fretBounds[fretCount].right;
+      const boardTotalW = boardEndX - boardStartX;
+
+      let svgContent = `
+        <defs>
+          <linearGradient id="rosewoodGrad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#2c1d18"/>
+            <stop offset="50%" stop-color="#1e130f"/>
+            <stop offset="100%" stop-color="#281914"/>
+          </linearGradient>
+          <linearGradient id="mapleGrad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#dfc096"/>
+            <stop offset="50%" stop-color="#cfa570"/>
+            <stop offset="100%" stop-color="#dab787"/>
+          </linearGradient>
+          <linearGradient id="fretWireGrad" x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0%" stop-color="#71717a"/>
+            <stop offset="50%" stop-color="#f4f4f5"/>
+            <stop offset="100%" stop-color="#52525b"/>
+          </linearGradient>
+          <filter id="noteShadow" x="-30%" y="-30%" width="160%" height="160%">
+            <feDropShadow dx="0" dy="2" stdDeviation="2.5" flood-color="#000000" flood-opacity="0.65"/>
+          </filter>
+        </defs>
+
+        <!-- 指板木质底板 -->
+        <rect x="${boardStartX}" y="${boardY}" width="${boardTotalW}" height="${boardH}" rx="12"
+              fill="url(#${isRosewood ? 'rosewoodGrad' : 'mapleGrad'})"
+              stroke="#44403c" stroke-width="2" />
+      `;
+
+      // 1. 渲染顶部品位号标尺、品格遮罩、品记圆点与金属品丝
+      for (let f = 0; f <= fretCount; f++) {
+        const b = fretBounds[f];
+        const isMarker = INLAY_FRETS_SINGLE.includes(f) || INLAY_FRETS_DOUBLE.includes(f);
+        const labelColor = isMarker ? '#fbbf24' : '#64748b';
+
+        // 顶部品号
+        svgContent += `
+          <text x="${b.center}" y="${topRulerH - 7}" text-anchor="middle"
+                fill="${labelColor}" font-family="JetBrains Mono, monospace"
+                font-size="11" font-weight="${isMarker ? '700' : '500'}">
+            ${f === 0 ? 'OPEN' : f}
+          </text>
+        `;
+
+        // 空弦槽深色底或非测试范围压暗遮罩
+        if (f === 0) {
+          svgContent += `
+            <rect x="${b.left + 1}" y="${boardY + 1}" width="${b.width - 1}" height="${boardH - 2}" rx="10"
+                  fill="rgba(12, 14, 18, 0.62)" />
+          `;
+        } else if (state.mode === 'quiz' && (f < state.quiz.minFret || f > state.quiz.maxFret)) {
+          svgContent += `
+            <rect x="${b.left}" y="${boardY + 1}" width="${b.width}" height="${boardH - 2}"
+                  fill="rgba(0, 0, 0, 0.48)" />
+          `;
+        }
+
+        // 镶嵌品记圆点
+        const inlayFill = isRosewood ? 'rgba(231, 229, 228, 0.72)' : 'rgba(41, 37, 36, 0.68)';
+        if (INLAY_FRETS_SINGLE.includes(f)) {
+          svgContent += `<circle cx="${b.center}" cy="${boardY + boardH / 2}" r="6.5" fill="${inlayFill}" />`;
+        } else if (INLAY_FRETS_DOUBLE.includes(f)) {
+          svgContent += `
+            <circle cx="${b.center}" cy="${boardY + boardH * 0.28}" r="6.5" fill="${inlayFill}" />
+            <circle cx="${b.center}" cy="${boardY + boardH * 0.72}" r="6.5" fill="${inlayFill}" />
+          `;
+        }
+
+        // 琴枕 (0品右侧) 或 金属品丝 (1..N品右侧)
+        if (f === 0) {
+          svgContent += `
+            <rect x="${b.right - 3}" y="${boardY + 1}" width="6" height="${boardH - 2}" fill="#e7e5e4" />
+          `;
+        } else if (f < fretCount) {
+          svgContent += `
+            <rect x="${b.right - 1.5}" y="${boardY + 1}" width="3" height="${boardH - 2}" fill="url(#fretWireGrad)" />
+          `;
+        }
+      }
+
+      // 2. 渲染 6 根琴弦金属线（严格绘制在 getStringY(s) 上）
+      const stringThickness = [1.35, 1.7, 2.1, 2.6, 3.2, 3.9];
+      for (let s = 0; s < 6; s++) {
+        const cy = getStringY(s);
+        const isStringActive = state.mode !== 'quiz' || state.quiz.activeStrings.includes(s);
+        const strokeCol = s >= 3 ? '#d97706' : '#e4e4e7';
+        const opacity = isStringActive ? '0.95' : '0.22';
+
+        // 琴弦阴影线
+        svgContent += `
+          <line x1="${boardStartX + 2}" y1="${cy + 1.5}" x2="${boardEndX - 2}" y2="${cy + 1.5}"
+                stroke="rgba(0,0,0,0.65)" stroke-width="${stringThickness[s]}" opacity="${opacity}" />
+          <line x1="${boardStartX + 2}" y1="${cy}" x2="${boardEndX - 2}" y2="${cy}"
+                stroke="${strokeCol}" stroke-width="${stringThickness[s]}" opacity="${opacity}" />
+        `;
+      }
+
+      // 3. 预先整理序列录制模式下的位置索引映射（支持同位置多次点击叠加显示）
+      const recorderPosMap = new Map();
+      if (state.mode === 'recorder') {
+        state.recorder.sequenceNotes.forEach((item, idx) => {
+          const key = `${item.string}-${item.fret}`;
+          if (!recorderPosMap.has(key)) recorderPosMap.set(key, []);
+          recorderPosMap.get(key).push(idx + 1); // 1-based 序号
+        });
+      }
+
+      // 4. 渲染可点击矩形热区与精准压弦音符圆点
+      const rowH = boardH / 6;
+      const activeSeqItem = state.mode === 'recorder' && state.recorder.activePlaybackIndex >= 0
+        ? state.recorder.sequenceNotes[state.recorder.activePlaybackIndex]
+        : null;
+
+      for (let s = 0; s < 6; s++) {
+        const cy = getStringY(s);
+        const rowTop = boardY + s * rowH;
+
+        for (let f = 0; f <= fretCount; f++) {
+          const b = fretBounds[f];
+          const cx = b.center;
+          const midi = tuningMidi[s] + f;
+          const pc = midi % 12;
+          const noteName = getNoteName(pc);
+          const noteWithOct = getNoteWithOctave(midi);
+
+          // 渲染当前模式对应的音符标记（圆心严格位于 cx, cy）
+          if (state.mode === 'quiz') {
+            const temp = state.quiz.tempMarks.find(m => m.string === s && m.fret === f);
+            if (temp) {
+              const fillCol = temp.status === 'correct' ? '#10b981' : (temp.status === 'hint' ? '#fbbf24' : '#e11d48');
+              const textCol = temp.status === 'hint' ? '#090d16' : '#ffffff';
+              const animCls = temp.status === 'wrong' ? 'svg-note-error' : 'svg-note-group';
+              svgContent += `
+                <g class="${animCls}" pointer-events="none" filter="url(#noteShadow)">
+                  <circle cx="${cx}" cy="${cy}" r="14.5" fill="${fillCol}" stroke="#ffffff" stroke-width="2" />
+                  <text x="${cx}" y="${cy}" dy="0.35em" text-anchor="middle" fill="${textCol}"
+                        font-family="JetBrains Mono, monospace" font-size="11.5" font-weight="800">
+                    ${temp.label}
+                  </text>
+                </g>
+              `;
+            } else if (f === 0) {
+              svgContent += renderOpenNutBadge(cx, cy, noteName);
+            }
+          } else if (state.mode === 'designer') {
+            const mark = state.designer.marks[`${s}-${f}`];
+            if (mark) {
+              const roleFill = {
+                root: '#f43f5e',
+                third: '#0ea5e9',
+                fifth: '#10b981',
+                seventh: '#fbbf24'
+              };
+              const textCol = mark.role === 'seventh' ? '#090d16' : '#ffffff';
+              const labelText = getDesignerBadgeText(mark, pc);
+              svgContent += `
+                <g class="svg-note-group" pointer-events="none" filter="url(#noteShadow)">
+                  <circle cx="${cx}" cy="${cy}" r="14.5" fill="${roleFill[mark.role] || '#f43f5e'}" stroke="#ffffff" stroke-width="2" />
+                  <text x="${cx}" y="${cy}" dy="0.35em" text-anchor="middle" fill="${textCol}"
+                        font-family="JetBrains Mono, monospace" font-size="11.5" font-weight="800">
+                    ${labelText}
+                  </text>
+                </g>
+              `;
+            } else if (f === 0) {
+              svgContent += renderOpenNutBadge(cx, cy, noteName);
+            }
+          } else if (state.mode === 'recorder') {
+            const steps = recorderPosMap.get(`${s}-${f}`);
+            const isCurrentlySounding = activeSeqItem && activeSeqItem.string === s && activeSeqItem.fret === f;
+
+            if (steps && steps.length > 0) {
+              const displayLabel = state.displayLabelMode === 'hidden' ? '' : noteName;
+              const stepText = steps.length === 1 ? `#${steps[0]}` : `#${steps[0]}..(${steps.length})`;
+              svgContent += `
+                <g class="svg-note-group" pointer-events="none" filter="url(#noteShadow)">
+                  ${isCurrentlySounding ? `<circle class="svg-active-ring" cx="${cx}" cy="${cy}" r="19" fill="none" stroke="#38bdf8" stroke-width="3" />` : ''}
+                  <circle cx="${cx}" cy="${cy}" r="15" fill="${isCurrentlySounding ? '#0ea5e9' : '#7c3aed'}" stroke="#ffffff" stroke-width="2" />
+                  <text x="${cx}" y="${cy}" dy="0.35em" text-anchor="middle" fill="#ffffff"
+                        font-family="JetBrains Mono, monospace" font-size="11.5" font-weight="800">
+                    ${displayLabel}
+                  </text>
+                  <!-- 顶部顺序小角标 -->
+                  <rect x="${cx + 7}" y="${cy - 20}" width="${Math.max(18, stepText.length * 6.2)}" height="13" rx="6.5"
+                        fill="#10b981" stroke="#0c0e12" stroke-width="1.2" />
+                  <text x="${cx + 7 + Math.max(18, stepText.length * 6.2) / 2}" y="${cy - 13.5}" dy="0.35em"
+                        text-anchor="middle" fill="#052e16" font-family="JetBrains Mono, monospace" font-size="8.5" font-weight="800">
+                    ${stepText}
+                  </text>
+                </g>
+              `;
+            } else if (f === 0) {
+              svgContent += renderOpenNutBadge(cx, cy, noteName);
+            }
+          }
+
+          // 透明矩形点击热区（覆盖整品宽与该弦行高，响应鼠标与触摸）
+          svgContent += `
+            <rect x="${b.left}" y="${rowTop}" width="${b.width}" height="${rowH}"
+                  fill="transparent" class="cursor-pointer hover:fill-white/10 transition-colors"
+                  onclick="handleFretClick(${s}, ${f})">
+              <title>${s + 1}弦 ${f}品 (${noteWithOct})</title>
+            </rect>
+          `;
+        }
+      }
+
+      svg.innerHTML = svgContent;
+      updateMarkCountBadge();
+    }
+
+    function renderOpenNutBadge(cx, cy, noteName) {
+      return `
+        <g pointer-events="none">
+          <circle cx="${cx}" cy="${cy}" r="11.5" fill="#292524" stroke="#78716c" stroke-width="1.5" />
+          <text x="${cx}" y="${cy}" dy="0.35em" text-anchor="middle" fill="#e7e5e4"
+                font-family="JetBrains Mono, monospace" font-size="10.5" font-weight="700">
+            ${noteName}
+          </text>
+        </g>
+      `;
+    }
+
+    function getDesignerBadgeText(mark, pc) {
+      const showFinger = document.getElementById('showFingerNumbers')?.checked && state.designer.category === 'chords7';
+      if (showFinger && mark.finger) return mark.finger;
+      if (mark.finger && state.designer.category === 'custom') return mark.finger;
+      if (state.displayLabelMode === 'hidden') return '';
+      if (state.displayLabelMode === 'interval') {
+        return getIntervalLabel(pc, state.designer.rootPitchClass);
+      }
+      return getNoteName(pc);
+    }
+
+    /**
+     * ============================================================================
+     * 6. 指板点击分发逻辑（找音测试 vs 设计器编辑 vs 序列录制）
+     * ============================================================================
+     */
+    function handleFretClick(stringIdx, fret) {
+      const midi = TUNINGS[state.tuningKey].midi[stringIdx] + fret;
+      const pc = midi % 12;
+      const noteName = getNoteName(pc);
+      const noteWithOct = getNoteWithOctave(midi);
+
+      // 实时播放拨弦音色
+      playGuitarNote(midi);
+
+      document.getElementById('lastClickedInfo').innerHTML =
+        `最近点击: <span class="text-white font-semibold">${stringIdx + 1}弦 ${fret}品</span> · 音高 <span class="text-rose-400 font-bold">${noteWithOct}</span>`;
+
+      if (state.mode === 'quiz') {
+        handleQuizFretClick(stringIdx, fret, pc, noteName);
+      } else if (state.mode === 'designer') {
+        handleDesignerFretClick(stringIdx, fret, pc);
+      } else if (state.mode === 'recorder') {
+        handleRecorderFretClick(stringIdx, fret);
+      }
+    }
+
+    /**
+     * ============================================================================
+     * 7. 模式一：不限时找音测试逻辑
+     * ============================================================================
+     */
+    function getValidQuizTargets() {
+      const tuningMidi = TUNINGS[state.tuningKey].midi;
+      const targets = [];
+      for (const s of state.quiz.activeStrings) {
+        for (let f = state.quiz.minFret; f <= Math.min(state.quiz.maxFret, state.fretCount); f++) {
+          const pc = (tuningMidi[s] + f) % 12;
+          if (pc === state.quiz.targetPitchClass) {
+            targets.push(`${s}-${f}`);
+          }
+        }
+      }
+      return targets;
+    }
+
+    function nextQuizQuestion(isSkip = false) {
+      if (isSkip) {
+        state.quiz.streak = 0;
+        updateQuizStatsUI();
+      }
+      let nextPc = Math.floor(Math.random() * 12);
+      if (nextPc === state.quiz.targetPitchClass) {
+        nextPc = (nextPc + 5) % 12;
+      }
+      state.quiz.targetPitchClass = nextPc;
+      state.quiz.foundPositions = [];
+      state.quiz.tempMarks = [];
+
+      const targetName = getNoteName(nextPc);
+      const validTargets = getValidQuizTargets();
+
+      document.getElementById('quizTargetNote').textContent = targetName;
+      document.getElementById('quizModeDesc').innerHTML = state.quiz.rule === 'single'
+        ? `寻找任意一个 <span class="text-rose-400 font-mono font-bold">${targetName}</span> 位置`
+        : `找出范围内全部 <span class="text-rose-400 font-mono font-bold">${targetName}</span> (${validTargets.length} 个)`;
+
+      document.getElementById('quizProgressHint').textContent = state.quiz.rule === 'single'
+        ? `当前练习区间内共有 ${validTargets.length} 个同名音位，点击任意一个即可过关`
+        : `已找到 0 / ${validTargets.length} 个位置`;
+
+      document.getElementById('quizFeedbackBox').innerHTML = `<span class="text-slate-500">请点击指板上的 ${targetName} 音...</span>`;
+      renderFretboard();
+    }
+
+    function handleQuizFretClick(s, f, pc, clickedNoteName) {
+      if (!state.quiz.activeStrings.includes(s) || f < state.quiz.minFret || f > state.quiz.maxFret) {
+        showToast(`当前位置 (${s + 1}弦${f}品) 不在设定的练习范围内`, 'info');
+        return;
+      }
+
+      const key = `${s}-${f}`;
+      const targetName = getNoteName(state.quiz.targetPitchClass);
+      state.quiz.totalAttempts++;
+
+      if (pc === state.quiz.targetPitchClass) {
+        state.quiz.correctAttempts++;
+        if (!state.quiz.foundPositions.includes(key)) {
+          state.quiz.foundPositions.push(key);
+        }
+
+        state.quiz.tempMarks = state.quiz.tempMarks.filter(m => !(m.string === s && m.fret === f));
+        state.quiz.tempMarks.push({ string: s, fret: f, status: 'correct', label: targetName });
+
+        const allTargets = getValidQuizTargets();
+        const isRoundComplete = state.quiz.rule === 'single' || state.quiz.foundPositions.length >= allTargets.length;
+
+        if (isRoundComplete) {
+          state.quiz.streak++;
+          state.quiz.solvedCount++;
+          document.getElementById('quizFeedbackBox').innerHTML = `
+            <span class="inline-flex items-center gap-1.5 text-emerald-400 font-bold">
+              ✓ 正确！${s + 1}弦 ${f}品 就是 ${targetName}
+            </span>
+          `;
+          updateQuizStatsUI();
+          renderFretboard();
+          setTimeout(() => nextQuizQuestion(false), 680);
+        } else {
+          document.getElementById('quizProgressHint').textContent = `已找到 ${state.quiz.foundPositions.length} / ${allTargets.length} 个位置`;
+          document.getElementById('quizFeedbackBox').innerHTML = `
+            <span class="text-emerald-400 font-semibold">✓ 找到一个 (${s + 1}弦${f}品)，请继续寻找剩余 ${allTargets.length - state.quiz.foundPositions.length} 个！</span>
+          `;
+          updateQuizStatsUI();
+          renderFretboard();
+        }
+      } else {
+        state.quiz.streak = 0;
+        state.quiz.tempMarks = state.quiz.tempMarks.filter(m => m.status === 'correct');
+        state.quiz.tempMarks.push({ string: s, fret: f, status: 'wrong', label: clickedNoteName });
+
+        document.getElementById('quizFeedbackBox').innerHTML = `
+          <span class="text-rose-400 font-bold">
+            ✗ 这是 <span class="underline font-mono">${clickedNoteName}</span> (${s + 1}弦 ${f}品)，目标音是 <span class="text-white font-mono">${targetName}</span>
+          </span>
+        `;
+        updateQuizStatsUI();
+        renderFretboard();
+      }
+    }
+
+    function revealQuizHint() {
+      const allTargets = getValidQuizTargets();
+      const unfound = allTargets.filter(k => !state.quiz.foundPositions.includes(k));
+      if (unfound.length === 0) return;
+      const pick = unfound[Math.floor(Math.random() * unfound.length)];
+      const [s, f] = pick.split('-').map(Number);
+
+      state.quiz.tempMarks = state.quiz.tempMarks.filter(m => m.status !== 'hint');
+      state.quiz.tempMarks.push({ string: s, fret: f, status: 'hint', label: '?' });
+      document.getElementById('quizFeedbackBox').innerHTML = `
+        <span class="text-amber-300 font-medium">💡 提示：留意第 <span class="font-bold">${s + 1} 弦</span> 第 <span class="font-bold">${f} 品</span> 附近</span>
+      `;
+      renderFretboard();
+    }
+
+    function updateQuizStatsUI() {
+      document.getElementById('statStreak').textContent = state.quiz.streak;
+      document.getElementById('statSolved').textContent = state.quiz.solvedCount;
+      const acc = state.quiz.totalAttempts === 0
+        ? 100
+        : Math.round((state.quiz.correctAttempts / state.quiz.totalAttempts) * 100);
+      document.getElementById('statAccuracy').textContent = `${acc}%`;
+    }
+
+    function resetQuizStats() {
+      state.quiz.streak = 0;
+      state.quiz.totalAttempts = 0;
+      state.quiz.correctAttempts = 0;
+      state.quiz.solvedCount = 0;
+      updateQuizStatsUI();
+      showToast('找音练习统计已清零', 'info');
+    }
+
+    function setQuizRule(rule) {
+      state.quiz.rule = rule;
+      document.getElementById('qRuleSingle').className = rule === 'single'
+        ? 'px-3 py-2 rounded-xl text-xs font-semibold border bg-rose-500/15 border-rose-500/40 text-rose-300 text-left'
+        : 'px-3 py-2 rounded-xl text-xs font-semibold border bg-studio-card border-studio-border text-slate-400 hover:text-white text-left';
+      document.getElementById('qRuleAll').className = rule === 'all'
+        ? 'px-3 py-2 rounded-xl text-xs font-semibold border bg-rose-500/15 border-rose-500/40 text-rose-300 text-left'
+        : 'px-3 py-2 rounded-xl text-xs font-semibold border bg-studio-card border-studio-border text-slate-400 hover:text-white text-left';
+      nextQuizQuestion(false);
+    }
+
+    function renderQuizStringButtons() {
+      const container = document.getElementById('quizStringsSelector');
+      const tuningMidi = TUNINGS[state.tuningKey].midi;
+      let html = '';
+      for (let s = 0; s < 6; s++) {
+        const active = state.quiz.activeStrings.includes(s);
+        const openNote = getNoteName(tuningMidi[s] % 12);
+        html += `
+          <button onclick="toggleQuizString(${s})"
+                  class="py-2 rounded-xl font-mono text-xs font-bold border transition
+                  ${active ? 'bg-rose-500/20 border-rose-500 text-rose-300' : 'bg-studio-card border-studio-border text-slate-500'}">
+            ${s + 1}弦(${openNote})
+          </button>
+        `;
+      }
+      container.innerHTML = html;
+    }
+
+    function toggleQuizString(s) {
+      const idx = state.quiz.activeStrings.indexOf(s);
+      if (idx >= 0) {
+        if (state.quiz.activeStrings.length === 1) {
+          showToast('至少需要保留 1 根练习琴弦', 'info');
+          return;
+        }
+        state.quiz.activeStrings.splice(idx, 1);
+      } else {
+        state.quiz.activeStrings.push(s);
+      }
+      renderQuizStringButtons();
+      nextQuizQuestion(false);
+    }
+
+    function selectQuizStrings(arr) {
+      state.quiz.activeStrings = [...arr];
+      renderQuizStringButtons();
+      nextQuizQuestion(false);
+    }
+
+    function setQuizFretRange(minF, maxF) {
+      if (maxF > state.fretCount) {
+        setFretCount(maxF <= 15 ? 15 : 22);
+      }
+      document.getElementById('quizMinFret').value = minF;
+      document.getElementById('quizMaxFret').value = maxF;
+      updateQuizFretSliders();
+    }
+
+    function updateQuizFretSliders() {
+      let minV = parseInt(document.getElementById('quizMinFret').value, 10);
+      let maxV = parseInt(document.getElementById('quizMaxFret').value, 10);
+      if (minV > maxV) {
+        [minV, maxV] = [maxV, minV];
+      }
+      state.quiz.minFret = minV;
+      state.quiz.maxFret = maxV;
+      document.getElementById('quizFretRangeLabel').textContent = `${minV} – ${maxV} 品`;
+      nextQuizQuestion(false);
+    }
+
+    /**
+     * ============================================================================
+     * 8. 模式二：CAGED、五声音阶与七和弦指法生成器 + 手绘编辑
+     * ============================================================================
+     */
+    function renderRootNoteButtons() {
+      const container = document.getElementById('rootNoteSelector');
+      let html = '';
+      for (let pc = 0; pc < 12; pc++) {
+        const name = getNoteName(pc);
+        const active = state.designer.rootPitchClass === pc;
+        html += `
+          <button onclick="selectRootNote(${pc})"
+                  class="py-2 rounded-xl font-mono text-xs font-bold border transition
+                  ${active ? 'bg-rose-500 border-rose-400 text-white shadow-md shadow-rose-500/25' : 'bg-studio-card border-studio-border text-slate-300 hover:border-slate-500'}">
+            ${name}
+          </button>
+        `;
+      }
+      container.innerHTML = html;
+    }
+
+    function selectRootNote(pc) {
+      state.designer.rootPitchClass = pc;
+      renderRootNoteButtons();
+      if (state.designer.category !== 'custom') {
+        applyTheoryPreset();
+      } else {
+        renderFretboard();
+      }
+    }
+
+    function setTheoryCategory(cat) {
+      state.designer.category = cat;
+      ['caged', 'pentatonic', 'chords7', 'custom'].forEach(c => {
+        const btn = document.getElementById('cat' + c.charAt(0).toUpperCase() + c.slice(1));
+        const sub = document.getElementById('sub' + c.charAt(0).toUpperCase() + c.slice(1));
+        const isActive = c === cat;
+        btn.className = isActive
+          ? 'px-3.5 py-1.5 rounded-xl text-xs font-bold bg-rose-500 text-white shadow'
+          : 'px-3.5 py-1.5 rounded-xl text-xs font-bold bg-studio-card text-slate-300 hover:text-white border border-studio-border';
+        sub.classList.toggle('hidden', !isActive);
+      });
+
+      if (cat !== 'custom') {
+        applyTheoryPreset();
+      } else {
+        document.getElementById('activeTheoryTitle').textContent = '当前模式: 自由手绘 / 自定义指法编辑';
+        renderFretboard();
+      }
+    }
+
+    function selectCagedShape(shape) {
+      state.designer.cagedShape = shape;
+      ['C', 'A', 'G', 'E', 'D'].forEach(s => {
+        const btn = document.getElementById(`cagedBtn${s}`);
+        btn.className = s === shape
+          ? 'py-2.5 rounded-xl font-mono font-bold text-sm border border-rose-500 bg-rose-500/20 text-rose-300'
+          : 'py-2.5 rounded-xl font-mono font-bold text-sm border border-studio-border bg-studio-bg text-slate-300 hover:border-rose-500';
+      });
+      applyTheoryPreset();
+    }
+
+    function setPentaQuality(q) {
+      state.designer.pentaQuality = q;
+      document.getElementById('pentaMinorBtn').className = q === 'minor'
+        ? 'px-3 py-1 rounded-md bg-rose-500 text-white font-semibold'
+        : 'px-3 py-1 rounded-md text-slate-400 hover:text-white';
+      document.getElementById('pentaMajorBtn').className = q === 'major'
+        ? 'px-3 py-1 rounded-md bg-rose-500 text-white font-semibold'
+        : 'px-3 py-1 rounded-md text-slate-400 hover:text-white';
+      applyTheoryPreset();
+    }
+
+    function selectPentaBox(box) {
+      state.designer.pentaBox = box;
+      ['all', '1', '2', '3', '4', '5'].forEach(b => {
+        const btn = document.getElementById(`pBox${b}`);
+        btn.className = b === box
+          ? 'py-2 rounded-xl text-xs font-semibold border border-rose-500 bg-rose-500/20 text-rose-300'
+          : 'py-2 rounded-xl text-xs font-semibold border border-studio-border bg-studio-bg text-slate-300';
+      });
+      applyTheoryPreset();
+    }
+
+    function selectChord7Type(type) {
+      state.designer.chord7Type = type;
+      ['maj7', 'dom7', 'm7', 'm7b5', 'dim7'].forEach(t => {
+        const btn = document.getElementById(`c7${t}`);
+        btn.className = t === type
+          ? 'px-3 py-1.5 rounded-lg text-xs font-mono font-bold bg-rose-500 text-white'
+          : 'px-3 py-1.5 rounded-lg text-xs font-mono font-bold bg-studio-bg border border-studio-border text-slate-300';
+      });
+      applyTheoryPreset();
+    }
+
+    function applyTheoryPreset() {
+      const root = state.designer.rootPitchClass;
+      const rootName = getNoteName(root);
+      const tuningMidi = TUNINGS[state.tuningKey].midi;
+      const newMarks = {};
+
+      const findFretOnString = (stringIdx, targetPc, minFret = 0) => {
+        const openPc = tuningMidi[stringIdx] % 12;
+        let fret = ((targetPc - openPc) % 12 + 12) % 12;
+        while (fret < minFret) fret += 12;
+        return fret;
+      };
+
+      if (state.designer.category === 'caged') {
+        const shape = state.designer.cagedShape;
+        const showScale = document.getElementById('cagedShowFullScale').checked;
+        document.getElementById('activeTheoryTitle').textContent = `当前预设: ${rootName} 大调 CAGED - ${shape} 型`;
+
+        let anchorFret = 0;
+        if (shape === 'E') anchorFret = findFretOnString(5, root, 0);
+        if (shape === 'G') anchorFret = Math.max(0, findFretOnString(5, root, 2) - 3);
+        if (shape === 'A') anchorFret = findFretOnString(4, root, 0);
+        if (shape === 'C') anchorFret = Math.max(0, findFretOnString(4, root, 2) - 3);
+        if (shape === 'D') anchorFret = findFretOnString(3, root, 0);
+
+        const windowMin = Math.max(0, anchorFret);
+        const windowMax = Math.min(state.fretCount, anchorFret + 4);
+        const targetIntervals = showScale ? [0, 2, 4, 5, 7, 9, 11] : [0, 4, 7];
+
+        for (let s = 0; s < 6; s++) {
+          for (let f = windowMin; f <= windowMax; f++) {
+            const pc = (tuningMidi[s] + f) % 12;
+            const interval = ((pc - root) % 12 + 12) % 12;
+            if (targetIntervals.includes(interval)) {
+              newMarks[`${s}-${f}`] = {
+                string: s,
+                fret: f,
+                role: getRoleFromInterval(interval),
+                finger: ''
+              };
+            }
+          }
+        }
+      } else if (state.designer.category === 'pentatonic') {
+        const isMinor = state.designer.pentaQuality === 'minor';
+        const box = state.designer.pentaBox;
+        const intervals = isMinor ? [0, 3, 5, 7, 10] : [0, 2, 4, 7, 9];
+        const qLabel = isMinor ? '小调五声音阶' : '大调五声音阶';
+        document.getElementById('activeTheoryTitle').textContent =
+          `当前预设: ${rootName} ${qLabel} (${box === 'all' ? '全指板' : 'Box ' + box})`;
+
+        const baseRootFret6 = isMinor
+          ? findFretOnString(5, root, 0)
+          : findFretOnString(5, (root + 9) % 12, 0);
+
+        const boxOffsets = { '1': 0, '2': 2, '3': 5, '4': 7, '5': 9 };
+        let minF = 0;
+        let maxF = state.fretCount;
+
+        if (box !== 'all') {
+          minF = (baseRootFret6 + boxOffsets[box]) % 12;
+          maxF = minF + 3;
+          if (maxF > state.fretCount && minF >= 12) {
+            minF -= 12;
+            maxF -= 12;
+          }
+        }
+
+        for (let s = 0; s < 6; s++) {
+          for (let f = minF; f <= Math.min(maxF, state.fretCount); f++) {
+            const pc = (tuningMidi[s] + f) % 12;
+            const interval = ((pc - root) % 12 + 12) % 12;
+            if (intervals.includes(interval)) {
+              newMarks[`${s}-${f}`] = {
+                string: s,
+                fret: f,
+                role: getRoleFromInterval(interval),
+                finger: ''
+              };
+            }
+          }
+        }
+      } else if (state.designer.category === 'chords7') {
+        const type = state.designer.chord7Type;
+        const voicing = document.getElementById('chord7VoicingSelect').value;
+        document.getElementById('activeTheoryTitle').textContent = `当前预设: ${rootName}${type} (${voicing.toUpperCase()})`;
+
+        const chordFormulas = {
+          maj7: [0, 4, 7, 11],
+          dom7: [0, 4, 7, 10],
+          m7:   [0, 3, 7, 10],
+          m7b5: [0, 3, 6, 10],
+          dim7: [0, 3, 6, 9]
+        };
+        const [rInt, thirdInt, fifthInt, seventhInt] = chordFormulas[type];
+
+        let chordPlan = [];
+        if (voicing === 'drop2_6') {
+          const baseF = findFretOnString(5, root, 1);
+          chordPlan = [
+            { s: 5, f: baseF, int: rInt, finger: '2' },
+            { s: 3, f: findFretOnString(3, root + seventhInt, Math.max(0, baseF - 1)), int: seventhInt, finger: '3' },
+            { s: 2, f: findFretOnString(2, root + thirdInt, Math.max(0, baseF - 1)), int: thirdInt, finger: '4' },
+            { s: 1, f: findFretOnString(1, root + fifthInt, Math.max(0, baseF - 2)), int: fifthInt, finger: '1' }
+          ];
+        } else if (voicing === 'drop2_5') {
+          const baseF = findFretOnString(4, root, 1);
+          chordPlan = [
+            { s: 4, f: baseF, int: rInt, finger: '1' },
+            { s: 3, f: findFretOnString(3, root + fifthInt, baseF), int: fifthInt, finger: '3' },
+            { s: 2, f: findFretOnString(2, root + seventhInt, baseF), int: seventhInt, finger: '2' },
+            { s: 1, f: findFretOnString(1, root + thirdInt, baseF), int: thirdInt, finger: '4' }
+          ];
+        } else {
+          const baseF = findFretOnString(5, root, 1);
+          chordPlan = [
+            { s: 5, f: baseF, int: rInt, finger: '1' },
+            { s: 3, f: findFretOnString(3, root + thirdInt, Math.max(0, baseF - 1)), int: thirdInt, finger: '2' },
+            { s: 2, f: findFretOnString(2, root + seventhInt, Math.max(0, baseF - 1)), int: seventhInt, finger: '3' },
+            { s: 1, f: findFretOnString(1, root + fifthInt, Math.max(0, baseF - 1)), int: fifthInt, finger: '4' }
+          ];
+        }
+
+        chordPlan.forEach(item => {
+          if (item.f <= state.fretCount) {
+            newMarks[`${item.s}-${item.f}`] = {
+              string: item.s,
+              fret: item.f,
+              role: getRoleFromInterval(item.int),
+              finger: item.finger
+            };
+          }
+        });
+      }
+
+      state.designer.marks = newMarks;
+      renderFretboard();
+    }
+
+    function handleDesignerFretClick(s, f, pc) {
+      const key = `${s}-${f}`;
+      if (state.designer.marks[key]) {
+        delete state.designer.marks[key];
+      } else {
+        const autoRole = state.designer.category === 'custom'
+          ? state.designer.brushColor
+          : getRoleFromInterval(((pc - state.designer.rootPitchClass) % 12 + 12) % 12);
+        state.designer.marks[key] = {
+          string: s,
+          fret: f,
+          role: autoRole,
+          finger: state.designer.brushFinger
+        };
+      }
+      renderFretboard();
+    }
+
+    function setBrushColor(role) {
+      state.designer.brushColor = role;
+      ['root', 'third', 'fifth', 'seventh'].forEach(r => {
+        const el = document.getElementById(`brush${r}`);
+        el.classList.toggle('ring-2', r === role);
+        el.classList.toggle('ring-white', r === role);
+        el.classList.toggle('opacity-70', r !== role);
+      });
+    }
+
+    function setBrushFinger(f) {
+      state.designer.brushFinger = f;
+      ['', '1', '2', '3', '4', 'T'].forEach(val => {
+        const el = document.getElementById(`bf_${val}`);
+        el.className = val === f
+          ? 'px-2 py-1 rounded bg-rose-500 text-white font-bold'
+          : 'px-2 py-1 rounded bg-studio-bg border border-studio-border text-slate-300';
+      });
+    }
+
+    function clearDesignerMarks() {
+      state.designer.marks = {};
+      renderFretboard();
+      showToast('已清空当前指板标记', 'info');
+    }
+
+    function updateMarkCountBadge() {
+      const count = Object.keys(state.designer.marks).length;
+      const badge = document.getElementById('markCountBadge');
+      if (badge) badge.textContent = `${count} 个音符`;
+    }
+
+    /**
+     * ============================================================================
+     * 9. 模式三：序列录制 / 乐句试听 (Sequence Recorder / Player)
+     * ============================================================================
+     */
+    function handleRecorderFretClick(s, f) {
+      if (!state.recorder.recordingActive) return;
+
+      state.recorder.sequenceNotes.push({
+        id: Date.now() + Math.random(),
+        string: s,
+        fret: f
+      });
+      renderSequenceStrip();
+      renderFretboard();
+    }
+
+    function toggleRecordingActive() {
+      state.recorder.recordingActive = !state.recorder.recordingActive;
+      const btn = document.getElementById('recToggleBtn');
+      const dot = document.getElementById('recToggleIcon');
+      const txt = document.getElementById('recToggleText');
+
+      if (state.recorder.recordingActive) {
+        btn.className = 'px-3 py-1.5 rounded-xl text-xs font-semibold border transition flex items-center gap-1.5 bg-violet-500/20 border-violet-500/50 text-violet-200';
+        dot.className = 'w-2 h-2 rounded-full bg-rose-500';
+        txt.textContent = '点击自动记录: 开启';
+      } else {
+        btn.className = 'px-3 py-1.5 rounded-xl text-xs font-semibold border transition flex items-center gap-1.5 bg-studio-card border-studio-border text-slate-400';
+        dot.className = 'w-2 h-2 rounded-full bg-slate-500';
+        txt.textContent = '仅试音 (暂停记录)';
+      }
+    }
+
+    function undoLastSequenceNote() {
+      if (state.recorder.sequenceNotes.length === 0) return;
+      stopSequencePlayback();
+      state.recorder.sequenceNotes.pop();
+      renderSequenceStrip();
+      renderFretboard();
+    }
+
+    function removeSequenceNoteAt(index, event) {
+      if (event) event.stopPropagation();
+      stopSequencePlayback();
+      state.recorder.sequenceNotes.splice(index, 1);
+      renderSequenceStrip();
+      renderFretboard();
+    }
+
+    function clearSequenceNotes() {
+      stopSequencePlayback();
+      state.recorder.sequenceNotes = [];
+      renderSequenceStrip();
+      renderFretboard();
+      showToast('已清空录制序列', 'info');
+    }
+
+    function updateSequenceBpm(val) {
+      state.recorder.bpm = parseInt(val, 10);
+      document.getElementById('seqBpmLabel').textContent = `${state.recorder.bpm} BPM`;
+    }
+
+    function renderSequenceStrip() {
+      const container = document.getElementById('sequenceChipContainer');
+      const notes = state.recorder.sequenceNotes;
+      const tuningMidi = TUNINGS[state.tuningKey].midi;
+
+      document.getElementById('recTotalCountBadge').innerHTML =
+        `已录 <strong class="text-white">${notes.length}</strong> 个音符`;
+
+      if (notes.length === 0) {
+        container.innerHTML = `
+          <div class="w-full py-8 text-center text-xs text-slate-500 flex flex-col items-center justify-center gap-1.5">
+            <span>当前序列为空，请在上方指板依次点击任意品位记录单音（不设音符数量上限）</span>
+            <span class="text-[11px] text-slate-600">也可以在右侧点击预设乐句立即试听</span>
+          </div>
+        `;
+        return;
+      }
+
+      container.innerHTML = notes.map((item, idx) => {
+        const midi = tuningMidi[item.string] + item.fret;
+        const noteLabel = getNoteWithOctave(midi);
+        const isPlaying = state.recorder.activePlaybackIndex === idx;
+
+        return `
+          <div onclick="auditionSingleSequenceStep(${idx})"
+               class="group flex items-center gap-2 px-2.5 py-1.5 rounded-xl border text-xs font-mono cursor-pointer transition select-none
+               ${isPlaying
+                 ? 'bg-sky-500/25 border-sky-400 text-white ring-2 ring-sky-400/50 scale-105'
+                 : 'bg-studio-card hover:bg-slate-800 border-studio-border text-slate-200'}">
+            <span class="px-1.5 py-0.5 rounded-md text-[10px] font-bold ${isPlaying ? 'bg-sky-400 text-slate-950' : 'bg-violet-500/25 text-violet-300'}">
+              #${idx + 1}
+            </span>
+            <span class="font-bold text-white">${noteLabel}</span>
+            <span class="text-[10px] text-slate-400">(${item.string + 1}弦${item.fret}品)</span>
+            <button onclick="removeSequenceNoteAt(${idx}, event)" title="移除此音"
+                    class="ml-0.5 text-slate-500 hover:text-rose-400 font-sans font-bold px-1 rounded">
+              ×
+            </button>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function auditionSingleSequenceStep(idx) {
+      const item = state.recorder.sequenceNotes[idx];
+      if (!item) return;
+      const midi = TUNINGS[state.tuningKey].midi[item.string] + item.fret;
+      playGuitarNote(midi);
+
+      state.recorder.activePlaybackIndex = idx;
+      renderSequenceStrip();
+      renderFretboard();
+      setTimeout(() => {
+        if (state.recorder.activePlaybackIndex === idx) {
+          state.recorder.activePlaybackIndex = -1;
+          renderSequenceStrip();
+          renderFretboard();
+        }
+      }, 380);
+    }
+
+    function stopSequencePlayback() {
+      state.recorder.playbackTimers.forEach(t => clearTimeout(t));
+      state.recorder.playbackTimers = [];
+      state.recorder.activePlaybackIndex = -1;
+      renderSequenceStrip();
+      renderFretboard();
+    }
+
+    function playSequenceByIntervalMs(stepIntervalMs) {
+      const notes = state.recorder.sequenceNotes;
+      if (notes.length === 0) {
+        showToast('请先在指板上点击记录至少 1 个音符', 'info');
+        return;
+      }
+
+      stopSequencePlayback();
+      const tuningMidi = TUNINGS[state.tuningKey].midi;
+      const isLoop = document.getElementById('seqLoopCheckbox')?.checked;
+
+      notes.forEach((item, idx) => {
+        const timer = setTimeout(() => {
+          const midi = tuningMidi[item.string] + item.fret;
+          playGuitarNote(midi, 0, 2.2);
+          state.recorder.activePlaybackIndex = idx;
+          renderSequenceStrip();
+          renderFretboard();
+        }, idx * stepIntervalMs);
+        state.recorder.playbackTimers.push(timer);
+      });
+
+      const endTimer = setTimeout(() => {
+        state.recorder.activePlaybackIndex = -1;
+        renderSequenceStrip();
+        renderFretboard();
+        if (isLoop) {
+          playSequenceByIntervalMs(stepIntervalMs);
+        }
+      }, notes.length * stepIntervalMs + 180);
+      state.recorder.playbackTimers.push(endTimer);
+    }
+
+    // 琶音播放：严格按照用户点击的顺序与设定 BPM 间隔依次播放
+    function playSequenceArpeggio() {
+      const stepMs = Math.round(60000 / state.recorder.bpm / 2); // 八分音符步进
+      playSequenceByIntervalMs(stepMs);
+    }
+
+    // 扫弦播放：严格按照用户点击的顺序快速依次扫弦（约 42ms/弦）
+    function playSequenceStrum() {
+      playSequenceByIntervalMs(42);
+    }
+
+    const SEQ_STORAGE_KEY = 'guitar_fretboard_studio_sequences_v1';
+
+    function loadSavedSequences() {
+      try {
+        const raw = localStorage.getItem(SEQ_STORAGE_KEY);
+        if (raw) {
+          state.recorder.savedSequences = JSON.parse(raw);
+        } else {
+          state.recorder.savedSequences = [
+            {
+              id: 'seq-demo-1',
+              name: 'Cmaj9 抒情分解琶音 (8音)',
+              notes: [
+                { string: 4, fret: 3 },
+                { string: 3, fret: 2 },
+                { string: 2, fret: 4 },
+                { string: 1, fret: 3 },
+                { string: 0, fret: 3 },
+                { string: 1, fret: 3 },
+                { string: 2, fret: 4 },
+                { string: 3, fret: 2 }
+              ]
+            },
+            {
+              id: 'seq-demo-2',
+              name: 'A 小调五声下行乐句 (10音)',
+              notes: [
+                { string: 0, fret: 8 },
+                { string: 0, fret: 5 },
+                { string: 1, fret: 8 },
+                { string: 1, fret: 5 },
+                { string: 2, fret: 7 },
+                { string: 2, fret: 5 },
+                { string: 3, fret: 7 },
+                { string: 3, fret: 5 },
+                { string: 4, fret: 7 },
+                { string: 5, fret: 5 }
+              ]
+            }
+          ];
+        }
+      } catch (e) {
+        state.recorder.savedSequences = [];
+      }
+      renderSavedSequencesList();
+    }
+
+    function saveCurrentSequence() {
+      if (state.recorder.sequenceNotes.length === 0) {
+        showToast('请先录制至少 1 个音符再保存', 'error');
+        return;
+      }
+      const input = document.getElementById('seqSaveNameInput');
+      const name = input.value.trim() || `自定义乐句 #${state.recorder.savedSequences.length + 1} (${state.recorder.sequenceNotes.length}音)`;
+      const entry = {
+        id: 'seq-' + Date.now(),
+        name,
+        notes: state.recorder.sequenceNotes.map(n => ({ string: n.string, fret: n.fret }))
+      };
+      state.recorder.savedSequences.unshift(entry);
+      localStorage.setItem(SEQ_STORAGE_KEY, JSON.stringify(state.recorder.savedSequences));
+      input.value = '';
+      renderSavedSequencesList();
+      showToast(`已保存乐句 "${name}"`, 'success');
+    }
+
+    function loadSequenceById(id) {
+      const found = state.recorder.savedSequences.find(s => s.id === id);
+      if (!found) return;
+      stopSequencePlayback();
+      state.recorder.sequenceNotes = found.notes.map((n, idx) => ({
+        id: Date.now() + idx,
+        string: n.string,
+        fret: n.fret
+      }));
+      renderSequenceStrip();
+      renderFretboard();
+      playSequenceArpeggio();
+    }
+
+    function deleteSequenceById(id, event) {
+      event.stopPropagation();
+      state.recorder.savedSequences = state.recorder.savedSequences.filter(s => s.id !== id);
+      localStorage.setItem(SEQ_STORAGE_KEY, JSON.stringify(state.recorder.savedSequences));
+      renderSavedSequencesList();
+      showToast('已删除该乐句存档', 'info');
+    }
+
+    function renderSavedSequencesList() {
+      const container = document.getElementById('savedSequencesList');
+      if (state.recorder.savedSequences.length === 0) {
+        container.innerHTML = `<div class="text-xs text-slate-500 text-center py-6 bg-studio-card/40 rounded-xl border border-dashed border-studio-border">暂无已保存乐句</div>`;
+        return;
+      }
+      container.innerHTML = state.recorder.savedSequences.map(seq => `
+        <div onclick="loadSequenceById('${seq.id}')"
+             class="group bg-studio-card hover:bg-slate-800/90 border border-studio-border hover:border-violet-500/40 rounded-xl px-3 py-2.5 flex items-center justify-between cursor-pointer transition">
+          <div class="min-w-0 pr-2">
+            <div class="text-xs font-semibold text-slate-100 truncate group-hover:text-violet-300 transition">${seq.name}</div>
+            <div class="text-[11px] font-mono text-slate-400">共 ${seq.notes.length} 个顺序音符 · 点击加载播放</div>
+          </div>
+          <button onclick="deleteSequenceById('${seq.id}', event)" title="删除"
+                  class="p-1.5 rounded-lg text-slate-500 hover:text-rose-400 hover:bg-rose-500/10 transition">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+          </button>
+        </div>
+      `).join('');
+    }
+
+    /**
+     * ============================================================================
+     * 10. 指法库 localStorage 持久化 & 高清 PNG 导出
+     * ============================================================================
+     */
+    const STORAGE_KEY = 'guitar_fretboard_studio_presets_v1';
+
+    function loadSavedPresets() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) {
+          state.designer.savedPresets = JSON.parse(raw);
+        } else {
+          state.designer.savedPresets = [
+            {
+              id: 'demo-1',
+              name: 'A 小调五声音阶 Box 1',
+              rootPitchClass: 9,
+              tuningKey: 'standard',
+              marks: {
+                '5-5': { string: 5, fret: 5, role: 'root', finger: '' },
+                '5-8': { string: 5, fret: 8, role: 'third', finger: '' },
+                '4-5': { string: 4, fret: 5, role: 'seventh', finger: '' },
+                '4-7': { string: 4, fret: 7, role: 'fifth', finger: '' },
+                '3-5': { string: 3, fret: 5, role: 'seventh', finger: '' },
+                '3-7': { string: 3, fret: 7, role: 'root', finger: '' },
+                '2-5': { string: 2, fret: 5, role: 'third', finger: '' },
+                '2-7': { string: 2, fret: 7, role: 'seventh', finger: '' },
+                '1-5': { string: 1, fret: 5, role: 'fifth', finger: '' },
+                '1-8': { string: 1, fret: 8, role: 'seventh', finger: '' },
+                '0-5': { string: 0, fret: 5, role: 'root', finger: '' },
+                '0-8': { string: 0, fret: 8, role: 'third', finger: '' }
+              }
+            }
+          ];
+        }
+      } catch (e) {
+        state.designer.savedPresets = [];
+      }
+      renderSavedPresetsList();
+    }
+
+    function saveCurrentDesign() {
+      const input = document.getElementById('presetNameInput');
+      const name = input.value.trim() || `${getNoteName(state.designer.rootPitchClass)} 自定义指法 #${state.designer.savedPresets.length + 1}`;
+      const markKeys = Object.keys(state.designer.marks);
+      if (markKeys.length === 0) {
+        showToast('请先在指板上添加至少 1 个音符再保存', 'error');
+        return;
+      }
+
+      const preset = {
+        id: 'p-' + Date.now(),
+        name,
+        rootPitchClass: state.designer.rootPitchClass,
+        tuningKey: state.tuningKey,
+        marks: JSON.parse(JSON.stringify(state.designer.marks))
+      };
+
+      state.designer.savedPresets.unshift(preset);
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state.designer.savedPresets));
+      input.value = '';
+      renderSavedPresetsList();
+      showToast(`已保存指法 "${name}"`, 'success');
+    }
+
+    function loadPresetById(id) {
+      const found = state.designer.savedPresets.find(p => p.id === id);
+      if (!found) return;
+      state.designer.rootPitchClass = found.rootPitchClass;
+      if (found.tuningKey && TUNINGS[found.tuningKey]) {
+        state.tuningKey = found.tuningKey;
+        document.getElementById('tuningSelect').value = found.tuningKey;
+      }
+      state.designer.marks = JSON.parse(JSON.stringify(found.marks));
+      setTheoryCategory('custom');
+      document.getElementById('activeTheoryTitle').textContent = `已加载指法: ${found.name}`;
+      renderRootNoteButtons();
+      renderFretboard();
+      playStrum();
+    }
+
+    function deletePresetById(id, event) {
+      event.stopPropagation();
+      state.designer.savedPresets = state.designer.savedPresets.filter(p => p.id !== id);
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state.designer.savedPresets));
+      renderSavedPresetsList();
+      showToast('已删除该指法存档', 'info');
+    }
+
+    function renderSavedPresetsList() {
+      const container = document.getElementById('savedPresetsList');
+      if (state.designer.savedPresets.length === 0) {
+        container.innerHTML = `<div class="text-xs text-slate-500 text-center py-6 bg-studio-card/40 rounded-xl border border-dashed border-studio-border">暂无已保存指法</div>`;
+        return;
+      }
+
+      container.innerHTML = state.designer.savedPresets.map(p => {
+        const count = Object.keys(p.marks).length;
+        return `
+          <div onclick="loadPresetById('${p.id}')"
+               class="group bg-studio-card hover:bg-slate-800/90 border border-studio-border hover:border-rose-500/40 rounded-xl px-3 py-2.5 flex items-center justify-between cursor-pointer transition">
+            <div class="min-w-0 pr-2">
+              <div class="text-xs font-semibold text-slate-100 truncate group-hover:text-rose-300 transition">${p.name}</div>
+              <div class="text-[11px] font-mono text-slate-400">根音 ${getNoteName(p.rootPitchClass)} · ${count} 个音位</div>
+            </div>
+            <button onclick="deletePresetById('${p.id}', event)" title="删除"
+                    class="p-1.5 rounded-lg text-slate-500 hover:text-rose-400 hover:bg-rose-500/10 transition">
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+            </button>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function exportFretboardPNG() {
+      const fretCount = state.fretCount;
+      const tuningMidi = TUNINGS[state.tuningKey].midi;
+      const scale = 2;
+      const width = fretCount === 22 ? 1280 : (fretCount === 15 ? 1020 : 860);
+      const height = 340;
+
+      const canvas = document.createElement('canvas');
+      canvas.width = width * scale;
+      canvas.height = height * scale;
+      const ctx = canvas.getContext('2d');
+      ctx.scale(scale, scale);
+
+      ctx.fillStyle = '#0c0e12';
+      ctx.fillRect(0, 0, width, height);
+
+      const titleText = document.getElementById('activeTheoryTitle').textContent || 'Guitar Fretboard Studio';
+      ctx.fillStyle = '#f8fafc';
+      ctx.font = 'bold 15px Inter, sans-serif';
+      ctx.fillText(titleText, 24, 28);
+
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = '12px JetBrains Mono, monospace';
+      ctx.fillText(`Tuning: ${TUNINGS[state.tuningKey].name} | Guitar Fretboard Studio`, width - 340, 28);
+
+      const boardX = 24;
+      const boardY = 62;
+      const boardW = width - 48;
+      const boardH = 230;
+
+      ctx.fillStyle = state.woodType === 'rosewood' ? '#231612' : '#d5ae7c';
+      ctx.beginPath();
+      ctx.roundRect(boardX, boardY, boardW, boardH, 10);
+      ctx.fill();
+
+      const nutW = 48;
+      const fretW = (boardW - nutW) / fretCount;
+
+      for (let f = 0; f <= fretCount; f++) {
+        const x = f === 0 ? boardX : boardX + nutW + (f - 1) * fretW;
+        const w = f === 0 ? nutW : fretW;
+
+        ctx.fillStyle = (INLAY_FRETS_SINGLE.includes(f) || INLAY_FRETS_DOUBLE.includes(f)) ? '#fbbf24' : '#64748b';
+        ctx.font = 'bold 11px JetBrains Mono, monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(f === 0 ? 'OPEN' : String(f), x + w / 2, boardY - 10);
+
+        if (f > 0) {
+          ctx.strokeStyle = '#a1a1aa';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(x + w, boardY);
+          ctx.lineTo(x + w, boardY + boardH);
+          ctx.stroke();
+        } else {
+          ctx.fillStyle = '#e4e4e7';
+          ctx.fillRect(x + w - 4, boardY, 5, boardH);
+        }
+
+        ctx.fillStyle = state.woodType === 'rosewood' ? 'rgba(231, 229, 228, 0.7)' : 'rgba(41, 37, 36, 0.7)';
+        if (INLAY_FRETS_SINGLE.includes(f)) {
+          ctx.beginPath();
+          ctx.arc(x + w / 2, boardY + boardH / 2, 6, 0, Math.PI * 2);
+          ctx.fill();
+        } else if (INLAY_FRETS_DOUBLE.includes(f)) {
+          ctx.beginPath();
+          ctx.arc(x + w / 2, boardY + boardH * 0.3, 6, 0, Math.PI * 2);
+          ctx.arc(x + w / 2, boardY + boardH * 0.7, 6, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      for (let s = 0; s < 6; s++) {
+        const y = boardY + ((s + 0.5) / 6) * boardH;
+        ctx.strokeStyle = s >= 3 ? '#d97706' : '#d4d4d8';
+        ctx.lineWidth = 1.2 + s * 0.4;
+        ctx.beginPath();
+        ctx.moveTo(boardX, y);
+        ctx.lineTo(boardX + boardW, y);
+        ctx.stroke();
+
+        const openNote = getNoteName(tuningMidi[s] % 12);
+        ctx.fillStyle = '#e2e8f0';
+        ctx.font = 'bold 11px JetBrains Mono, monospace';
+        ctx.fillText(openNote, boardX + nutW / 2 - 2, y + 4);
+      }
+
+      const roleHex = {
+        root: '#f43f5e',
+        third: '#0ea5e9',
+        fifth: '#10b981',
+        seventh: '#fbbf24'
+      };
+      Object.values(state.designer.marks).forEach(mark => {
+        if (mark.fret > fretCount) return;
+        const x = mark.fret === 0
+          ? boardX + nutW / 2 - 2
+          : boardX + nutW + (mark.fret - 0.5) * fretW;
+        const y = boardY + ((mark.string + 0.5) / 6) * boardH;
+        const pc = (tuningMidi[mark.string] + mark.fret) % 12;
+        const label = getDesignerBadgeText(mark, pc);
+
+        ctx.fillStyle = roleHex[mark.role] || '#f43f5e';
+        ctx.beginPath();
+        ctx.arc(x, y, 13, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+
+        ctx.fillStyle = mark.role === 'seventh' ? '#0f172a' : '#ffffff';
+        ctx.font = 'bold 11px JetBrains Mono, monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(label, x, y + 4);
+      });
+
+      const link = document.createElement('a');
+      link.download = `fretboard-${Date.now()}.png`;
+      link.href = canvas.toDataURL('image/png');
+      link.click();
+      showToast('高清 PNG 指板图已导出下载', 'success');
+    }
+
+    /**
+     * ============================================================================
+     * 11. 全局 UI 状态切换与辅助函数
+     * ============================================================================
+     */
+    function switchMode(newMode) {
+      stopSequencePlayback();
+      state.mode = newMode;
+
+      const tabs = {
+        quiz:     { btn: 'tabQuiz',     panel: 'quizPanel',     activeClass: 'bg-rose-500 text-white shadow' },
+        designer: { btn: 'tabDesigner', panel: 'designerPanel', activeClass: 'bg-rose-500 text-white shadow' },
+        recorder: { btn: 'tabRecorder', panel: 'recorderPanel', activeClass: 'bg-violet-600 text-white shadow' }
+      };
+
+      Object.entries(tabs).forEach(([key, cfg]) => {
+        const isActive = key === newMode;
+        const btnEl = document.getElementById(cfg.btn);
+        const panelEl = document.getElementById(cfg.panel);
+
+        btnEl.className = isActive
+          ? `px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition-all flex items-center gap-1.5 ${cfg.activeClass}`
+          : 'px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition-all flex items-center gap-1.5 text-slate-400 hover:text-white';
+
+        panelEl.classList.toggle('hidden', !isActive);
+        if (isActive) {
+          panelEl.classList.add('grid');
+        } else {
+          panelEl.classList.remove('grid');
+        }
+      });
+
+      // 更新底部图例栏提示
+      const legendBar = document.getElementById('legendBar');
+      if (newMode === 'recorder') {
+        legendBar.innerHTML = `
+          <span class="flex items-center gap-1.5"><i class="w-2.5 h-2.5 rounded-full bg-violet-500 inline-block"></i> 已录制音符</span>
+          <span class="flex items-center gap-1.5"><i class="w-2.5 h-2.5 rounded-full bg-emerald-400 inline-block"></i> #1..N 点击先后顺序</span>
+          <span class="flex items-center gap-1.5"><i class="w-2.5 h-2.5 rounded-full bg-sky-400 inline-block"></i> 当前回放发声高光</span>
+        `;
+        renderSequenceStrip();
+        renderFretboard();
+      } else {
+        legendBar.innerHTML = `
+          <span class="flex items-center gap-1.5"><i class="w-2.5 h-2.5 rounded-full bg-rose-500 inline-block"></i> 根音 (Root)</span>
+          <span class="flex items-center gap-1.5"><i class="w-2.5 h-2.5 rounded-full bg-sky-500 inline-block"></i> 三音 (3rd / b3)</span>
+          <span class="flex items-center gap-1.5"><i class="w-2.5 h-2.5 rounded-full bg-emerald-500 inline-block"></i> 五音 (5th)</span>
+          <span class="flex items-center gap-1.5"><i class="w-2.5 h-2.5 rounded-full bg-amber-400 inline-block"></i> 七音/特色音 (7th / Ext)</span>
+        `;
+        if (newMode === 'quiz') {
+          nextQuizQuestion(false);
+        } else {
+          if (Object.keys(state.designer.marks).length === 0) {
+            applyTheoryPreset();
+          } else {
+            renderFretboard();
+          }
+        }
+      }
+    }
+
+    function changeTuning(key) {
+      state.tuningKey = key;
+      renderQuizStringButtons();
+      if (state.mode === 'quiz') {
+        nextQuizQuestion(false);
+      } else if (state.mode === 'designer' && state.designer.category !== 'custom') {
+        applyTheoryPreset();
+      } else {
+        if (state.mode === 'recorder') renderSequenceStrip();
+        renderFretboard();
+      }
+      showToast(`已切换调弦至 ${TUNINGS[key].name}`, 'info');
+    }
+
+    function setFretCount(count) {
+      state.fretCount = count;
+      [12, 15, 22].forEach(c => {
+        const btn = document.getElementById(`fretBtn${c}`);
+        btn.className = c === count
+          ? 'px-2.5 py-1 rounded-md bg-studio-card text-white font-semibold shadow'
+          : 'px-2.5 py-1 rounded-md text-slate-400 hover:text-white transition';
+      });
+      if (state.mode === 'designer' && state.designer.category !== 'custom') {
+        applyTheoryPreset();
+      } else {
+        renderFretboard();
+      }
+    }
+
+    function setWoodType(type) {
+      state.woodType = type;
+      document.getElementById('woodRosewood').className = type === 'rosewood'
+        ? 'px-2.5 py-1 rounded-md bg-amber-950/80 text-amber-200 border border-amber-800/50 font-medium'
+        : 'px-2.5 py-1 rounded-md text-slate-400 hover:text-white';
+      document.getElementById('woodMaple').className = type === 'maple'
+        ? 'px-2.5 py-1 rounded-md bg-amber-200 text-amber-950 font-semibold'
+        : 'px-2.5 py-1 rounded-md text-slate-400 hover:text-white';
+
+      renderFretboard();
+    }
+
+    function setAccidentalMode(mode) {
+      state.accidentalMode = mode;
+      ['mixed', 'sharp', 'flat'].forEach(m => {
+        const btn = document.getElementById('acc' + m.charAt(0).toUpperCase() + m.slice(1));
+        btn.className = m === mode
+          ? 'px-2 py-1 rounded-md bg-studio-card text-white font-semibold'
+          : 'px-2 py-1 rounded-md text-slate-400 hover:text-white';
+      });
+      renderRootNoteButtons();
+      renderQuizStringButtons();
+      if (state.mode === 'quiz') {
+        document.getElementById('quizTargetNote').textContent = getNoteName(state.quiz.targetPitchClass);
+      } else if (state.mode === 'recorder') {
+        renderSequenceStrip();
+      }
+      renderFretboard();
+    }
+
+    function setDisplayLabelMode(mode) {
+      state.displayLabelMode = mode;
+      const map = { note: 'lblModeNote', interval: 'lblModeInterval', hidden: 'lblModeHidden' };
+      Object.entries(map).forEach(([k, id]) => {
+        const btn = document.getElementById(id);
+        btn.className = k === mode
+          ? 'px-2.5 py-1 rounded-md bg-sky-500/20 text-sky-300 border border-sky-500/40 font-semibold'
+          : 'px-2.5 py-1 rounded-md text-slate-400 hover:text-white';
+      });
+      renderFretboard();
+    }
+
+    function showToast(message, type = 'info') {
+      const container = document.getElementById('toastContainer');
+      const toast = document.createElement('div');
+      const colors = {
+        success: 'bg-emerald-950/95 border-emerald-500/50 text-emerald-200',
+        error: 'bg-rose-950/95 border-rose-500/50 text-rose-200',
+        info: 'bg-studio-card/95 border-studio-border text-slate-200'
+      };
+      toast.className = `px-4 py-2.5 rounded-xl border shadow-xl text-xs font-medium backdrop-blur transition-all duration-300 ${colors[type] || colors.info}`;
+      toast.textContent = message;
+      container.appendChild(toast);
+      setTimeout(() => {
+        toast.style.opacity = '0';
+        setTimeout(() => toast.remove(), 300);
+      }, 2400);
+    }
+
+    // 初始化启动
+    window.addEventListener('DOMContentLoaded', () => {
+      renderQuizStringButtons();
+      renderRootNoteButtons();
+      loadSavedPresets();
+      loadSavedSequences();
+      nextQuizQuestion(false);
+    });
+  </script>
+</body>
+</html>
